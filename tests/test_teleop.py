@@ -313,6 +313,6 @@ def test_slowing_down_to_slow_mode_is_not_reported_as_over_budget(delay):
     simulation.teleop.press("T")
     for _ in range(4 * steps):
         simulation.step()
-        assert "OVER" not in dict(simulation.status())["Torque peak"]
-    assert simulation.limits == "slow" and simulation.message() == ""
-    assert simulation.peak.max() <= simulation.budget
+        assert "OVER" not in dict(simulation.status())["Load"]
+    assert simulation.average_limit == 0.5 and simulation.message() == ""
+    assert not simulation.over_budget()

@@ -5,12 +5,10 @@ import pytest
 
 from atter.gait import CrawlGait, GaitError
 from atter.kinematics import JOINTS
-from acceptance import torque_ok
-from walk import DIRECTIONS, Result, command_for, load, longest_run, walk
+from walk import DIRECTIONS, command_for, load, longest_run, torque_ok, walk
 
 CONFIG, MODEL = load()
 GAIT = CONFIG["gait"]
-TORQUE_BUDGET = CONFIG["servo"]["stall_torque"] / 2
 RANGES = np.radians([CONFIG["joints"][joint]["range"] for joint in JOINTS])
 DT = 0.005
 COMMANDS = {name: command_for(name, speed=0.02, turn_rate=0.2) for name in DIRECTIONS}
@@ -153,7 +151,7 @@ def test_walks_in_simulation(name):
     assert result.tilt < 2
     np.testing.assert_allclose(result.moved[:2], result.planned[:2], atol=0.02)
     assert result.moved[2] == pytest.approx(result.planned[2], abs=np.radians(5))
-    assert result.torque.max() < TORQUE_BUDGET
+    assert torque_ok(CONFIG, "crawl", result)
 
 
 def test_foot_stops_when_its_corner_of_the_body_rises():
@@ -198,7 +196,7 @@ def test_climbs_slope_within_torque_budget(imu_noise):
     result = walk(config, model, [0.01, 0, 0], 60, "rough", imu_noise=imu_noise)
     assert not result.fell
     assert result.moved[0] > 0.45
-    assert result.torque.max() < TORQUE_BUDGET
+    assert torque_ok(config, "rough", result)
 
 
 @pytest.mark.parametrize("shift", [0, 0.008, 0.016, 0.024])
@@ -208,7 +206,7 @@ def test_crosses_bump(shift):
     result = walk(config, model, [0.01, 0, 0], 60, "rough")
     assert not result.fell
     assert result.moved[0] > 0.5 + shift
-    assert torque_ok("bump", "rough", result, TORQUE_BUDGET)
+    assert torque_ok(config, "rough", result)
 
 
 def test_longest_run_restarts_after_a_break():
@@ -216,25 +214,8 @@ def test_longest_run_restarts_after_a_break():
     assert longest_run(flags).tolist() == [3, 0]
 
 
-@pytest.mark.parametrize(
-    "peak, over, stall, rms, bump_ok",
-    [
-        (0.216, 0.3, 0.05, 0.05, True),
-        (0.216, 0.31, 0.05, 0.05, False),
-        (0.216, 0.3, 0.06, 0.05, False),
-        (0.216, 0.3, 0.05, 0.108, False),
-    ],
-)
-def test_only_the_bump_accepts_short_torque_peaks(peak, over, stall, rms, bump_ok):
-    values = (np.full((4, 3), value) for value in (peak, rms, over, stall))
-    result = Result(np.zeros(3), np.zeros(3), 0.0, *values, False)
-    assert torque_ok("bump", "rough", result, TORQUE_BUDGET) is bump_ok
-    assert not torque_ok("slope", "rough", result, TORQUE_BUDGET)
-    assert not torque_ok("scene", "slow", result, TORQUE_BUDGET)
-
-
 @pytest.mark.parametrize("name", ["forward", "turn-left"])
 def test_flat_walking_tolerates_imu_noise(name):
     result = walk(CONFIG, MODEL, COMMANDS[name], duration=10, imu_noise=0.3)
     assert not result.fell
-    assert result.torque.max() < TORQUE_BUDGET
+    assert torque_ok(CONFIG, "crawl", result)

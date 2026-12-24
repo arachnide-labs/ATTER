@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from servo_test import set_servos, summarise, try_run
-from walk import ServoLink, load, walk
+from servo_test import summarise, try_run
+from walk import Result, ServoLink, highest_average, load, set_servos, torque_ok, walk
 
 
 def test_link_holds_each_target_and_delivers_it_one_period_late():
@@ -42,11 +42,12 @@ def test_weak_servo_never_exceeds_its_torque():
     set_servos(model, config, 5, 0.6)
     result = walk(config, model, [0.12, 0, 0], 2, "trot", servo_rate=50)
     assert result.torque.max() <= 0.6 * config["servo"]["stall_torque"] + 1e-9
-    assert result.at_stall.max() > 0
+    assert result.available == pytest.approx(0.6 * config["servo"]["stall_torque"])
+    assert result.stall_run.max() > 0
 
 
 def test_a_mode_fails_with_the_reason():
-    good = dict(peak=0.1, rms=0.05, over=0, stall=0, tilt=2, progress=0.9,
+    good = dict(peak=0.1, rms=0.3, average=0.4, stall=0, tilt=2, progress=0.9,
                 fell=False, rejected=False, torque_ok=True, arrived=True)
     assert summarise({"forward": good})["passed"]
     worst = summarise({"forward": good, "turn": good | {"torque_ok": False, "peak": 0.2}})
@@ -55,4 +56,37 @@ def test_a_mode_fails_with_the_reason():
 
 
 def test_ideal_servos_pass():
-    assert try_run(("slow", "forward", None, 5, 1.0))["torque_ok"]
+    assert try_run(("slow", "forward", 0, 5, 1.0))["torque_ok"]
+
+
+def test_standard_command_rate_is_50_hz_and_used_by_default():
+    config, model = load()
+    assert config["servo"]["command_rate"] == 50 and config["servo"]["kp"] == 5
+    default, held, ideal = (walk(config, model, [0.12, 0, 0], 1.5, "trot", servo_rate=r) for r in (None, 50, 0))
+    np.testing.assert_array_equal(default.torque, held.torque)
+    assert not np.allclose(default.torque, ideal.torque)
+
+
+def test_highest_average_finds_the_worst_window():
+    values = np.array([[0, 1], [0, 1], [3, 1], [3, 1], [0, 1]], dtype=float)
+    np.testing.assert_allclose(highest_average(values, 2), [3, 1])
+    np.testing.assert_allclose(highest_average(values, 4), [1.5, 1])
+
+
+@pytest.mark.parametrize("torque", [0.6, 1.0])
+@pytest.mark.parametrize(
+    "mode, rms, average, stall, ok",
+    [
+        ("trot", 0.40, 0.50, 0.05, True), ("trot", 0.41, 0.50, 0.05, False),
+        ("trot", 0.40, 0.51, 0.05, False), ("slow", 0.40, 0.51, 0.05, False),
+        ("terrain", 0.40, 0.70, 0.05, True), ("rough", 0.40, 0.71, 0.05, False),
+        ("rough", 0.40, 0.70, 0.05, True), ("rough", 0.40, 0.70, 0.052, False),
+    ],
+)
+def test_torque_limits_are_shares_of_the_available_torque(mode, rms, average, stall, ok, torque):
+    config, _ = load()
+    available = torque * config["servo"]["stall_torque"]
+    # The peak is at stall in every case: it is no criterion.
+    values = (np.full((4, 3), v) for v in (available, rms * available, average * available, stall))
+    result = Result(np.zeros(3), np.zeros(3), 0.0, *values, available, False)
+    assert torque_ok(config, mode, result) is ok

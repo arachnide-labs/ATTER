@@ -20,7 +20,7 @@ import numpy as np
 
 from atter.kinematics import JOINTS
 from atter.teleop import Teleop
-from walk import FALL_TILT, SCENES, SETTLE_TIME, TERRAIN_MAX_OVER_BUDGET, TROT_MAX_PEAK, imu_up, load
+from walk import FALL_TILT, SCENES, SETTLE_TIME, ServoLink, imu_up, load
 
 KEYS = {
     **{getattr(glfw, f"KEY_{name}"): name for name in "WASDQETG"},
@@ -31,7 +31,8 @@ KEYS = {
 MAX_CATCH_UP = 0.05  # s of simulation per frame; a slow computer runs in slow motion
 ZONE_MARGIN = 0.15  # m, about where the first foot enters a zone
 DRAG = 0.25  # deg of camera rotation per pixel
-STRICTNESS = ("terrain", "normal", "slow")  # loosest torque limits first
+GAIT_NAMES = {"normal": "trot"}  # names that differ between the teleop and the config
+RMS_TIME = 1.0  # s after a change of limits before the RMS counts
 SPEED_WINDOW = {False: 0.7, True: 3.2}  # s, one round of steps of the trot and the rough gait
 HELP = "W/S\nA/D\nQ/E\nShift\nT\nG\nSpace\nR\nMouse", (
     "forward / backward\nleft / right\nturn\nrough gait (slope, bump)\nslow mode on / off\nterrain mode on / off (simulation only)\nstop\nreset\ncamera, zoom"
@@ -45,8 +46,8 @@ class Simulation:
         self.model = model
         self.data = mujoco.MjData(model)
         self.teleop = Teleop(config, model.opt.timestep)
-        self.slow = {**config["trot_gait"], **config["slow_gait"]}
-        self.budget = config["servo"]["stall_torque"] / 2
+        self.config = config
+        self.available = config["servo"]["stall_torque"]
         self.names = [f"{leg}_{joint}" for leg in config["legs"] for joint in JOINTS]
         self.actuators = [model.actuator(name).id for name in self.names]
         # Zones of the arena: name, centre and half size.
@@ -59,25 +60,22 @@ class Simulation:
     def reset(self):
         mujoco.mj_resetDataKeyframe(self.model, self.data, self.model.key("stand").id)
         self.teleop.reset()
-        for _ in range(round(SETTLE_TIME / self.model.opt.timestep)):
+        timestep = self.model.opt.timestep
+        self.link = ServoLink(self.teleop.gait.angles, self.config["servo"]["command_rate"], timestep)
+        for _ in range(round(SETTLE_TIME / timestep)):
             mujoco.mj_step(self.model, self.data)
         self.tilt = self.max_tilt = 0.0
         self.torque = np.zeros(len(self.names))
-        self.peak = np.zeros(len(self.names))
         self.fell = False
-        self.run = np.zeros(len(self.names), dtype=int)  # samples in a row above half of stall
-        self.longest = 0
-        self.limits = self.teleop.mode
-        self.limits_until = 0.0  # s, simulation time
+        self.average_limit = self.wanted_limit()
+        self.limit_until = 0.0  # s, simulation time
+        self.clear_load()
         self.track = deque(maxlen=round(max(SPEED_WINDOW.values()) / self.model.opt.timestep))
 
     def step(self):
-        if self.limit_mode() != self.limits:
-            self.limits = self.limit_mode()
-            self.peak[:] = self.run[:] = 0  # the modes have different limits
-            self.longest = 0
+        self.follow_limit()
         if not self.fell:
-            self.data.ctrl[self.actuators] = self.teleop.update(imu_up(self.data))
+            self.data.ctrl[self.actuators] = self.link(self.teleop.update(imu_up(self.data)))
         mujoco.mj_step(self.model, self.data)
         rotation = self.data.body("base").xmat.reshape(3, 3)
         self.tilt = math.degrees(math.acos(np.clip(rotation[2, 2], -1, 1)))
@@ -85,30 +83,55 @@ class Simulation:
         self.fell |= self.tilt >= FALL_TILT
         self.torque = np.abs(self.data.actuator_force[self.actuators])
         self.peak = np.maximum(self.peak, self.torque)
-        self.run = (self.run + 1) * (self.torque > self.budget)
-        self.longest = max(self.longest, self.run.max())
+        self.recent.append(self.torque)
+        self.recent_sum += self.torque
+        if len(self.recent) > self.window:
+            self.recent_sum -= self.recent.popleft()
+            self.average = max(self.average, self.recent_sum.max() / self.window)
+        self.squares += self.torque**2
+        self.samples += 1
+        self.run = (self.run + 1) * (self.torque >= 0.999 * self.available)
+        self.stall_run = max(self.stall_run, self.run.max())
         self.track.append((*self.data.qpos[:2], math.atan2(rotation[1, 0], rotation[0, 0])))
 
-    def limit_mode(self):
-        """The mode whose torque limits apply. Stricter limits wait until the robot has
-        slowed down and all feet have finished the longer or higher steps."""
-        if self.teleop.rough:
-            return "slow"
-        vx, vy, rate = self.teleop.gait.command
-        share = math.hypot(vx, vy) / self.slow["speed"] + abs(rate) / self.slow["turn_rate"]
+    def clear_load(self):
+        """Start measuring the load again."""
+        self.window = round(self.config["torque_limits"]["average_time"] / self.model.opt.timestep)
+        self.recent = deque()
+        self.recent_sum = np.zeros(len(self.names))
+        self.squares = np.zeros(len(self.names))
+        self.run = np.zeros(len(self.names), dtype=int)  # samples in a row at stall
+        self.samples = 0
+        self.average = self.stall_run = 0.0
+        self.peak = np.zeros(len(self.names))
+
+    def wanted_limit(self):
+        """Limit of the moving average, as a share of stall, in the present mode."""
         mode = self.teleop.mode
-        if mode == "slow" and share > 1.001:
-            mode = "normal"
-        if STRICTNESS.index(mode) <= STRICTNESS.index(self.limits):
-            self.limits_until = self.data.time + self.slow["period"]
-        return mode if self.data.time >= self.limits_until or mode == self.limits or (
-            STRICTNESS.index(mode) < STRICTNESS.index(self.limits)) else self.limits
+        return self.config["torque_limits"]["average"][GAIT_NAMES.get(mode, mode)]
+
+    def follow_limit(self):
+        """Use the limit of the present mode. A stricter one waits for one round of steps,
+        until all feet have finished the higher steps."""
+        wanted = self.wanted_limit()
+        if wanted >= self.average_limit:
+            self.limit_until = self.data.time + self.config["trot_gait"]["period"]
+        if wanted > self.average_limit or (wanted < self.average_limit and self.data.time >= self.limit_until):
+            self.average_limit = wanted
+            self.clear_load()
+
+    def rms(self):
+        return math.sqrt(self.squares.max() / max(1, self.samples))
 
     def over_budget(self):
-        """Whether a joint broke the peak limit, or in terrain mode the time limit."""
-        if self.limits == "terrain":
-            return self.longest * self.model.opt.timestep > TERRAIN_MAX_OVER_BUDGET
-        return self.peak.max() > (TROT_MAX_PEAK if self.limits == "normal" else self.budget)
+        """Whether a joint broke the torque_limits of the config since the last change."""
+        limits = self.config["torque_limits"]
+        timestep = self.model.opt.timestep
+        return bool(
+            self.average > self.average_limit * self.available
+            or self.stall_run * timestep > limits["stall_time"] + 1e-9
+            or (self.samples * timestep >= RMS_TIME and self.rms() > limits["rms"] * self.available)
+        )
 
     def speed(self):
         """Measured speed (m/s) and yaw rate (rad/s), averaged over SPEED_WINDOW."""
@@ -152,7 +175,9 @@ class Simulation:
                        f"{math.degrees(gait.command[2]):+.0f} deg/s"),
             ("Tilt", f"{self.tilt:.1f} deg (max {self.max_tilt:.1f})"),
             ("Torque now", f"{self.torque.max():.3f} N m"),
-            ("Torque peak", f"{self.peak[top]:.3f} N m, {self.names[top]}{over}"),
+            ("Torque peak", f"{self.peak[top]:.3f} N m, {self.names[top]}"),
+            ("Load", f"average {self.average / self.available:.0%} (limit {self.average_limit:.0%}), "
+                     f"RMS {self.rms() / self.available:.0%}{over}"),
         ]
         return rows + [("Zone", self.zone())] if self.zones else rows
 

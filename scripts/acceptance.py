@@ -2,21 +2,15 @@
 
 Usage: python scripts/acceptance.py [v1]
 
-Exits with 1 if a run misses its goal or a joint breaks the torque criterion:
-  - other gaits on flat ground and slope: peak torque stays within half of stall;
-  - trot at normal speed and terrain mode, simulation only: higher limits, see
-    TROT_* and TERRAIN_* in walk.py;
-  - bump: short peaks are accepted, see BUMP_* below.
+Exits with 1 if a run misses its goal or a joint breaks the torque_limits of the config.
+The servos get their commands at the rate in the config.
 """
 import math
 import sys
 from concurrent.futures import ProcessPoolExecutor
 
 from atter.gait import GaitError
-from walk import (
-    GAITS, TERRAIN_MAX_OVER_BUDGET, TERRAIN_MAX_RMS, TROT_MAX_OVER_BUDGET, TROT_MAX_PEAK, TROT_MAX_RMS,
-    command_for, load, report, walk,
-)
+from walk import GAITS, command_for, load, report, torque_ok, walk
 
 # name: scene, gait, direction, duration (s), goal along the direction (m or rad)
 # The speeds come from the config.
@@ -38,31 +32,6 @@ RUNS["slope 10 deg"] = ("slope", "rough", "forward", 80, 0.7)
 # moved in quarters of the 32 mm stride.
 BUMP_SHIFTS = (0, 0.008, 0.016, 0.024)
 RUNS |= {f"bump +{shift * 1000:.0f} mm": ("bump", "rough", "forward", 60, 0.5 + shift) for shift in BUMP_SHIFTS}
-# Torque criterion for the bump only, for every joint.
-BUMP_MAX_OVER_BUDGET = 0.3  # s without a break above half of stall
-BUMP_MAX_AT_STALL = 0.05  # s in total at the stall limit
-# The RMS torque must also stay below half of stall.
-
-
-def torque_ok(scene, gait, result, budget):
-    if gait == "trot":
-        return bool(
-            result.torque.max() <= TROT_MAX_PEAK
-            and result.over_budget.max() <= TROT_MAX_OVER_BUDGET
-            and result.rms.max() < TROT_MAX_RMS
-        )
-    if gait == "terrain":  # peaks may reach stall
-        return bool(
-            result.over_budget.max() <= TERRAIN_MAX_OVER_BUDGET and result.rms.max() < TERRAIN_MAX_RMS
-        )
-    if scene == "bump":
-        return bool(
-            result.over_budget.max() <= BUMP_MAX_OVER_BUDGET
-            and result.at_stall.max() <= BUMP_MAX_AT_STALL
-            and result.rms.max() < budget
-        )
-    return bool(result.torque.max() <= budget)
-
 
 def run(name, version):
     scene, gait, direction, duration, goal = RUNS[name]
@@ -78,23 +47,18 @@ def run(name, version):
 
 def main(version="v1"):
     config, _ = load(version)
-    budget = config["servo"]["stall_torque"] / 2
     summary = []
     with ProcessPoolExecutor(max_workers=6) as pool:
         for name, result in zip(RUNS, pool.map(run, RUNS, [version] * len(RUNS))):
-            scene, gait, direction, _, goal = RUNS[name]
+            _, gait, direction, _, goal = RUNS[name]
             if isinstance(result, GaitError):
                 print(f"\n{name}: {result}")
                 summary.append((name, False, False))
                 continue
-            limits = {"trot": TROT_MAX_PEAK, "terrain": 2 * budget}
-            report(name, result, limits.get(gait, budget))
-            if scene == "bump" or gait in limits:
-                print(f"  worst joint: {result.over_budget.max():.3f} s in a row over budget, "
-                      f"{result.at_stall.max():.3f} s at stall, RMS {result.rms.max():.3f} N m")
+            report(name, result, config, gait)
             progress = result.moved @ command_for(direction, 1, 1)
             reached = not result.fell and progress >= goal
-            summary.append((name, reached, torque_ok(scene, gait, result, budget)))
+            summary.append((name, reached, torque_ok(config, gait, result)))
     print(f"\n{'run':<18} goal  torque")
     for name, reached, light in summary:
         print(f"{name:<18} {'pass' if reached else 'FAIL'}  {'pass' if light else 'FAIL'}")

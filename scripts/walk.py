@@ -35,13 +35,6 @@ DIRECTIONS = {
 SCENES = ("scene", "slope", "bump", "arena")
 # Gait names and the config section with their default speed.
 GAITS = {"trot": "trot_gait", "slow": "slow_gait", "terrain": "terrain_gait", "crawl": "gait", "rough": "rough_gait"}
-# Torque criterion of the trot at normal speed, for every joint. In simulation only.
-TROT_MAX_PEAK = 0.14  # N m
-TROT_MAX_OVER_BUDGET = 0.05  # s without a break above half of stall
-TROT_MAX_RMS = 0.07  # N m
-# The same for the terrain mode, whose peaks may reach stall. In simulation only.
-TERRAIN_MAX_OVER_BUDGET = 0.06
-TERRAIN_MAX_RMS = 0.08
 SETTLE_TIME = 0.5  # s, stand still before the first step
 FALL_TILT = 30  # deg
 
@@ -54,8 +47,9 @@ class Result:
     # Per joint, shape (legs, 3):
     torque: np.ndarray  # N m, peak
     rms: np.ndarray  # N m
-    over_budget: np.ndarray  # s, longest unbroken time above half of stall
-    at_stall: np.ndarray  # s, total time at the stall limit
+    average: np.ndarray  # N m, highest moving average
+    stall_run: np.ndarray  # s, longest unbroken time at the stall torque
+    available: float  # N m, stall torque of the servos in this run
     fell: bool
 
 
@@ -82,6 +76,13 @@ def longest_run(flags):
         current = (current + 1) * row
         longest = np.maximum(longest, current)
     return longest
+
+
+def highest_average(values, samples):
+    """Highest mean over a window of samples, for each column."""
+    total = np.cumsum(np.vstack([np.zeros(values.shape[1]), values]), axis=0)
+    samples = min(samples, len(values))
+    return (total[samples:] - total[:-samples]).max(axis=0) / samples
 
 
 def make_gait(config, dt, mode):
@@ -120,7 +121,8 @@ def walk(config, model, command, duration, mode="crawl", viewer=None, data=None,
     imu_noise is the standard deviation of the measured tilt in degrees, drawn
     anew for every sample. start is where the robot stands first, on flat ground.
     done(data) ends the walk early when it returns True. servo_rate is the rate in Hz of
-    the commands to the servos, see ServoLink; by default they follow every sample. Raises GaitError if the gait
+    the commands to the servos, see ServoLink; the default is the rate in the config, and 0 lets the servos
+    follow every sample at once. Raises GaitError if the gait
     rejects a step.
     """
     data = data or mujoco.MjData(model)
@@ -128,6 +130,8 @@ def walk(config, model, command, duration, mode="crawl", viewer=None, data=None,
     data.qpos[:2] = start
     gait = make_gait(config, model.opt.timestep, mode)
     actuators = [model.actuator(f"{leg}_{joint}").id for leg in config["legs"] for joint in JOINTS]
+    if servo_rate is None:
+        servo_rate = config["servo"]["command_rate"]
     link = ServoLink(gait.angles, servo_rate, model.opt.timestep) if servo_rate else np.asarray
     base = data.body("base")
     efforts = []  # absolute torque of every joint at every sample
@@ -161,28 +165,58 @@ def walk(config, model, command, duration, mode="crawl", viewer=None, data=None,
         running = advance(gait.update(wanted, imu_up(data) + noise.normal(0, math.radians(imu_noise), 3)))
     moved = np.array([*base.xpos[:2], yaw]) - before
     efforts = np.array(efforts)
-    stall = config["servo"]["stall_torque"]
+    available = float(model.actuator_forcerange[actuators, 1].min())
+    window = round(config["torque_limits"]["average_time"] / model.opt.timestep)
     per_joint = [
         efforts.max(axis=0),
         np.sqrt((efforts**2).mean(axis=0)),
-        longest_run(efforts > stall / 2) * model.opt.timestep,
-        (efforts >= 0.999 * model.actuator_forcerange[actuators, 1]).sum(axis=0) * model.opt.timestep,
+        highest_average(efforts, window),
+        longest_run(efforts >= 0.999 * available) * model.opt.timestep,
     ]
     per_joint = [values.reshape(-1, len(JOINTS)) for values in per_joint]
-    return Result(gait.body.copy(), moved, tilt, *per_joint, tilt >= FALL_TILT)
+    return Result(gait.body.copy(), moved, tilt, *per_joint, available, tilt >= FALL_TILT)
 
 
-def report(name, result, limit):
+def torque_ok(config, mode, result):
+    """Whether every joint keeps the torque_limits of the config for a gait from GAITS."""
+    limits = config["torque_limits"]
+    return bool(
+        result.rms.max() <= limits["rms"] * result.available
+        and result.average.max() <= limits["average"][mode] * result.available
+        and result.stall_run.max() <= limits["stall_time"] + 1e-9
+    )
+
+
+def set_servos(model, config, kp, torque):
+    """Give all servos another gain (N m/rad) and a share of the stall torque.
+
+    kv follows kp, so that the damping ratio stays as with the gains in the config.
+    """
+    servo = config["servo"]
+    # The joint damping models the back-EMF and adds to kv.
+    back_emf = servo["stall_torque"] / servo["no_load_speed"]
+    kv = (servo["kv"] + back_emf) * math.sqrt(kp / servo["kp"]) - back_emf
+    model.actuator_gainprm[:, 0] = kp
+    model.actuator_biasprm[:, 1] = -kp
+    model.actuator_biasprm[:, 2] = -kv
+    model.actuator_forcerange[:] = np.array([-1, 1]) * servo["stall_torque"] * torque
+
+
+def report(name, result, config, mode):
     x, y, yaw = result.moved * [1000, 1000, math.degrees(1)]
     px, py, pyaw = result.planned * [1000, 1000, math.degrees(1)]
+    limits = config["torque_limits"]
     print(f"\n{name}{': FELL' if result.fell else ''}")
     print(f"  moved     x {x:+.0f} mm, y {y:+.0f} mm, yaw {yaw:+.1f} deg")
     print(f"  planned   x {px:+.0f} mm, y {py:+.0f} mm, yaw {pyaw:+.1f} deg")
     print(f"  max tilt  {result.tilt:.2f} deg")
-    print(f"  peak torque in N m (budget {limit:.3f}, * = over)")
+    print(f"  load      RMS {result.rms.max() / result.available:.0%} (limit {limits['rms']:.0%}), "
+          f"average {result.average.max() / result.available:.0%} (limit {limits['average'][mode]:.0%}), "
+          f"at stall {result.stall_run.max():.3f} s in a row (limit {limits['stall_time']} s): "
+          f"{'pass' if torque_ok(config, mode, result) else 'FAIL'}")
+    print(f"  peak torque in N m (stall {result.available:.3f})")
     for leg, row in enumerate(result.torque, start=1):
-        cells = "  ".join(f"{j} {t:.3f}{'*' if t > limit else ' '}" for j, t in zip(JOINTS, row))
-        print(f"    L{leg}  {cells}")
+        print(f"    L{leg}  " + "   ".join(f"{joint} {torque:.3f}" for joint, torque in zip(JOINTS, row)))
 
 
 def main():
@@ -204,9 +238,7 @@ def main():
     speed = args.speed if args.speed is not None else defaults["speed"]
     turn_rate = args.turn_rate if args.turn_rate is not None else defaults["turn_rate"]
     data = mujoco.MjData(model)
-    limit = config["servo"]["stall_torque"] / 2
     if args.gait in ("trot", "terrain"):
-        limit = TROT_MAX_PEAK if args.gait == "trot" else config["servo"]["stall_torque"]
         print("Simulation only: this gait is not tested on real servos")
     names = list(DIRECTIONS) if args.direction == "all" else [args.direction]
     failed = False
@@ -225,7 +257,7 @@ def main():
                 print(f"\n{name}: {error}")
                 failed = True
                 continue
-            report(name, result, limit)
+            report(name, result, config, args.gait)
             failed |= result.fell
     return int(failed)
 

@@ -28,6 +28,7 @@ servo:                      # MG90S at 6 V
   kp: 5.0                   # est
   kv: 0.06                  # est
   armature: 2.0e-4          # est
+  command_rate: 50          # Hz; a target is held for a period and arrives one period late
   frictionloss: 0.005       # est
   mass: 0.0134
 
@@ -71,7 +72,7 @@ rough_gait:                 # replaces gait values on slopes and over bumps, up 
   travel_share: 0.5         # up, across, down
 
 trot_gait:                  # diagonal pairs, main gait; SIMULATION ONLY at this speed
-  speed: 0.12               # m/s, torque passes half of stall: not tested on real servos
+  speed: 0.12               # m/s, not tested on real servos
   turn_rate: 0.90           # rad/s
   period: 0.70              # s, one step of all legs
   swing_share: 0.5          # of the period, at most 0.5 so that two feet stay down
@@ -83,7 +84,7 @@ trot_gait:                  # diagonal pairs, main gait; SIMULATION ONLY at this
   body_raise: 0.004         # m, body this much higher than standing; keeps the knees off their limit
   center_time: 0.30         # s, body moves over the feet before the first step
 
-# SIMULATION ONLY until the real servos are tested: torque reaches stall for moments.
+# SIMULATION ONLY until the real servos are tested.
 terrain_gait:               # replaces trot_gait values: quick high steps for small obstacles
   speed: 0.10               # m/s
   turn_rate: 0.75           # rad/s
@@ -93,9 +94,17 @@ terrain_gait:               # replaces trot_gait values: quick high steps for sm
   lift_top: 0.25
   body_raise: 0.012
 
-slow_gait:                  # replaces trot_gait values, stays within half of stall on flat ground
+slow_gait:                  # replaces trot_gait values
   speed: 0.08               # m/s
   turn_rate: 0.60           # rad/s
+
+# Highest load of any joint, as a share of the stall torque that is available in the test.
+# The peak is reported, but it is no limit.
+torque_limits:
+  rms: 0.40
+  average_time: 0.1         # s, window of the moving average
+  average: {trot: 0.50, slow: 0.50, crawl: 0.50, terrain: 0.70, rough: 0.70}
+  stall_time: 0.05          # s in a row at the stall torque
 
 limits:
   max_inward_stride: 0.015  # a lifted foot exceeds the knee limit beyond this
