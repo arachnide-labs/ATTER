@@ -1,0 +1,7 @@
+<!-- A bar across the path: 15 mm high, 40 mm long, square edges, centred at x = 0.25 m. -->
+<mujoco model="atter_v1 bump">
+  <include file="scene.xml"/>
+  <worldbody>
+    <geom name="bump" type="box" pos="0.25 0 0.0075" size="0.02 0.6 0.0075" rgba="0.55 0.35 0.75 1" friction="0.8 0.005 0.0001"/>
+  </worldbody>
+</mujoco>

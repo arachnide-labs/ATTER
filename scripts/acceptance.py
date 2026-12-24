@@ -1,0 +1,61 @@
+"""Run the acceptance tests for the crawl gait and print a report.
+
+Usage: python scripts/acceptance.py [v1]
+
+Exits with 1 if a run misses its goal or a joint exceeds the torque budget.
+"""
+import math
+import sys
+from concurrent.futures import ProcessPoolExecutor
+
+from atter.gait import GaitError
+from walk import command_for, load, report, walk
+
+SPEED = 0.02  # m/s
+TURN_RATE = 0.2  # rad/s
+# name: scene, direction, duration (s), goal along the direction (m or rad)
+# On the slope and the bump the goal puts all four feet well past the obstacle's
+# first edge: 0.5 m up the slope, and 0.1 m clear of the bump.
+RUNS = {
+    "forward 2 m": ("scene", "forward", 106, 2.0),
+    "backward 2 m": ("scene", "backward", 106, 2.0),
+    "left 2 m": ("scene", "left", 106, 2.0),
+    "right 2 m": ("scene", "right", 106, 2.0),
+    "turn 360 deg": ("scene", "turn-left", 36, math.tau),
+    "slope 10 deg": ("slope", "forward", 60, 0.7),
+    "bump 15 mm": ("bump", "forward", 40, 0.5),
+}
+
+
+def run(name, version):
+    scene, direction, duration, _ = RUNS[name]
+    config, model = load(version, scene)
+    try:
+        return walk(config, model, command_for(direction, SPEED, TURN_RATE), duration)
+    except GaitError as error:
+        return error
+
+
+def main(version="v1"):
+    config, _ = load(version)
+    budget = config["servo"]["stall_torque"] / 2
+    summary = []
+    with ProcessPoolExecutor(max_workers=4) as pool:
+        for name, result in zip(RUNS, pool.map(run, RUNS, [version] * len(RUNS))):
+            _, direction, _, goal = RUNS[name]
+            if isinstance(result, GaitError):
+                print(f"\n{name}: {result}")
+                summary.append((name, False, False))
+                continue
+            report(name, result, budget)
+            progress = result.moved @ command_for(direction, 1, 1)
+            reached = not result.fell and progress >= goal
+            summary.append((name, reached, result.torque.max() <= budget))
+    print(f"\n{'run':<14} goal  torque")
+    for name, reached, light in summary:
+        print(f"{name:<14} {'pass' if reached else 'FAIL'}  {'pass' if light else 'OVER'}")
+    return int(not all(reached and light for _, reached, light in summary))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(*sys.argv[1:2]))

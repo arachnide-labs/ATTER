@@ -1,0 +1,9 @@
+<!-- A 10 degree slope rising along +x. Its surface leaves the floor at x = 0.2 m. -->
+<mujoco model="atter_v1 slope">
+  <include file="scene.xml"/>
+  <worldbody>
+    <body name="slope" pos="0.2 0 0" euler="0 -10 0">
+      <geom name="slope" type="box" pos="1.5 0 -0.05" size="1.5 0.6 0.05" material="grid" friction="0.8 0.005 0.0001"/>
+    </body>
+  </worldbody>
+</mujoco>

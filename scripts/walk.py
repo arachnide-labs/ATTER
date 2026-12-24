@@ -43,10 +43,10 @@ class Result:
     fell: bool
 
 
-def load(version="v1"):
+def load(version="v1", scene="scene"):
     folder = ROOT / "robots" / version
     config = yaml.safe_load((folder / "config.yaml").read_text())
-    return config, mujoco.MjModel.from_xml_path(str(folder / "mjcf" / "scene.xml"))
+    return config, mujoco.MjModel.from_xml_path(str(folder / "mjcf" / f"{scene}.xml"))
 
 
 def command_for(direction, speed, turn_rate):
@@ -113,10 +113,11 @@ def main():
     parser.add_argument("--turn-rate", type=float, default=0.2, help="rad/s (default %(default)s)")
     parser.add_argument("--duration", type=float, default=20, help="s per direction (default %(default)s)")
     parser.add_argument("--headless", action="store_true", help="run without a viewer, faster than real time")
+    parser.add_argument("--scene", default="scene", choices=["scene", "slope", "bump"])
     parser.add_argument("--version", default="v1")
     args = parser.parse_args()
 
-    config, model = load(args.version)
+    config, model = load(args.version, args.scene)
     data = mujoco.MjData(model)
     limit = config["servo"]["stall_torque"] / 2
     names = list(DIRECTIONS) if args.direction == "all" else [args.direction]
