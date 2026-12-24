@@ -1,0 +1,113 @@
+mode,rate,torque,kp,peak,rms,over,stall,tilt,progress,fell,passed,reasons,kp_decides
+normal,ideal,1.0,5,0.1288,0.053,0.026,0.0,2.3974,0.9095,False,True,,False
+normal,50,0.6,2,0.1296,0.051,0.008,0.106,1.9588,0.7989,False,True,,False
+normal,50,0.6,3,0.1296,0.0539,0.008,0.212,2.1696,0.8571,False,True,,False
+normal,50,0.6,5,0.1296,0.0611,0.014,0.618,2.3315,0.8789,False,True,,False
+normal,50,0.8,2,0.1718,0.0518,0.006,0.0,1.9595,0.7989,False,False,forward torque; diagonal torque,False
+normal,50,0.8,3,0.1728,0.0554,0.008,0.066,2.1704,0.8617,False,False,forward torque; diagonal torque; turn torque; reverse torque,False
+normal,50,0.8,5,0.1728,0.0668,0.012,0.194,2.3484,0.8853,False,False,forward torque; diagonal torque; turn torque; reverse torque,False
+normal,50,1.0,2,0.1718,0.0518,0.006,0.0,1.9595,0.7989,False,False,forward torque; diagonal torque,False
+normal,50,1.0,3,0.2134,0.0563,0.008,0.0,2.1704,0.8617,False,False,forward torque; diagonal torque; turn torque; reverse torque,False
+normal,50,1.0,5,0.216,0.0681,0.012,0.096,2.3532,0.8982,False,False,forward torque; diagonal torque; turn torque; reverse torque,False
+normal,100,0.6,2,0.1288,0.0494,0.004,0.0,1.9786,0.8108,False,True,,False
+normal,100,0.6,3,0.1296,0.0507,0.004,0.032,2.2132,0.8662,False,True,,False
+normal,100,0.6,5,0.1296,0.0548,0.008,0.252,2.3771,0.9016,False,True,,False
+normal,100,0.8,2,0.1288,0.0494,0.004,0.0,1.9786,0.8108,False,True,,True
+normal,100,0.8,3,0.1487,0.0508,0.004,0.0,2.2132,0.8662,False,False,forward torque,True
+normal,100,0.8,5,0.1728,0.0567,0.008,0.008,2.3771,0.9033,False,False,forward torque; diagonal torque; turn torque,True
+normal,100,1.0,2,0.1288,0.0494,0.004,0.0,1.9786,0.8108,False,True,,True
+normal,100,1.0,3,0.1487,0.0508,0.004,0.0,2.2132,0.8662,False,False,forward torque,True
+normal,100,1.0,5,0.1736,0.0568,0.008,0.0,2.3771,0.9033,False,False,forward torque; diagonal torque; turn torque,True
+normal,250,0.6,2,0.1087,0.0487,0.002,0.0,1.9847,0.8099,False,True,,False
+normal,250,0.6,3,0.1211,0.0498,0.002,0.0,2.236,0.8649,False,True,,False
+normal,250,0.6,5,0.1296,0.0525,0.018,0.044,2.3804,0.9106,False,True,,False
+normal,250,0.8,2,0.1087,0.0487,0.002,0.0,1.9847,0.8099,False,True,,False
+normal,250,0.8,3,0.1211,0.0498,0.002,0.0,2.236,0.8649,False,True,,False
+normal,250,0.8,5,0.1361,0.0527,0.018,0.0,2.3804,0.9106,False,True,,False
+normal,250,1.0,2,0.1087,0.0487,0.002,0.0,1.9847,0.8099,False,True,,False
+normal,250,1.0,3,0.1211,0.0498,0.002,0.0,2.236,0.8649,False,True,,False
+normal,250,1.0,5,0.1361,0.0527,0.018,0.0,2.3804,0.9106,False,True,,False
+slow,ideal,1.0,5,0.1003,0.049,0.0,0.0,2.416,0.894,False,True,,False
+slow,50,0.6,2,0.1201,0.0453,0.002,0.0,2.0544,0.7609,False,False,forward torque; diagonal torque; reverse torque,False
+slow,50,0.6,3,0.1296,0.0483,0.006,0.058,2.2328,0.829,False,False,forward torque; diagonal torque; turn torque; reverse torque,False
+slow,50,0.6,5,0.1296,0.0536,0.008,0.184,2.3834,0.876,False,False,forward torque; diagonal torque; turn torque; reverse torque,False
+slow,50,0.8,2,0.1201,0.0453,0.002,0.0,2.0544,0.7609,False,False,forward torque; diagonal torque; reverse torque,False
+slow,50,0.8,3,0.1591,0.0485,0.006,0.0,2.2448,0.829,False,False,forward torque; diagonal torque; turn torque; reverse torque,False
+slow,50,0.8,5,0.1728,0.0541,0.008,0.086,2.3817,0.8868,False,False,forward torque; diagonal torque; turn torque; reverse torque,False
+slow,50,1.0,2,0.1201,0.0453,0.002,0.0,2.0544,0.7609,False,False,forward torque; diagonal torque; reverse torque,False
+slow,50,1.0,3,0.1591,0.0485,0.006,0.0,2.2448,0.829,False,False,forward torque; diagonal torque; turn torque; reverse torque,False
+slow,50,1.0,5,0.2136,0.054,0.008,0.0,2.3887,0.8868,False,False,forward torque; diagonal torque; turn torque; reverse torque,False
+slow,100,0.6,2,0.0966,0.0447,0.0,0.0,2.0307,0.7635,False,True,,True
+slow,100,0.6,3,0.1097,0.0463,0.002,0.0,2.2611,0.8316,False,False,forward torque; diagonal torque,True
+slow,100,0.6,5,0.1287,0.0503,0.004,0.0,2.3959,0.8944,False,False,forward torque; diagonal torque; turn torque; reverse torque,True
+slow,100,0.8,2,0.0966,0.0447,0.0,0.0,2.0307,0.7635,False,True,,True
+slow,100,0.8,3,0.1097,0.0463,0.002,0.0,2.2611,0.8316,False,False,forward torque; diagonal torque,True
+slow,100,0.8,5,0.1287,0.0503,0.004,0.0,2.3959,0.8944,False,False,forward torque; diagonal torque; turn torque; reverse torque,True
+slow,100,1.0,2,0.0966,0.0447,0.0,0.0,2.0307,0.7635,False,True,,True
+slow,100,1.0,3,0.1097,0.0463,0.002,0.0,2.2611,0.8316,False,False,forward torque; diagonal torque,True
+slow,100,1.0,5,0.1287,0.0503,0.004,0.0,2.3959,0.8944,False,False,forward torque; diagonal torque; turn torque; reverse torque,True
+slow,250,0.6,2,0.0905,0.0445,0.0,0.0,2.0361,0.7647,False,True,,False
+slow,250,0.6,3,0.1003,0.0457,0.0,0.0,2.2567,0.8397,False,True,,False
+slow,250,0.6,5,0.1058,0.0495,0.0,0.0,2.4016,0.896,False,True,,False
+slow,250,0.8,2,0.0905,0.0445,0.0,0.0,2.0361,0.7647,False,True,,False
+slow,250,0.8,3,0.1003,0.0457,0.0,0.0,2.2567,0.8397,False,True,,False
+slow,250,0.8,5,0.1058,0.0495,0.0,0.0,2.4016,0.896,False,True,,False
+slow,250,1.0,2,0.0905,0.0445,0.0,0.0,2.0361,0.7647,False,True,,False
+slow,250,1.0,3,0.1003,0.0457,0.0,0.0,2.2567,0.8397,False,True,,False
+slow,250,1.0,5,0.1058,0.0495,0.0,0.0,2.4016,0.896,False,True,,False
+terrain,ideal,1.0,5,0.2032,0.0728,0.044,0.0,5.6767,0.8914,False,True,,False
+terrain,50,0.6,2,0.1296,0.0659,0.062,0.976,6.3617,0.9015,False,False,diagonal torque,False
+terrain,50,0.6,3,0.1296,0.0704,0.064,1.188,6.3318,0.9001,False,False,diagonal torque,False
+terrain,50,0.6,5,0.1296,0.0735,0.072,1.406,6.3678,0.8495,False,False,forward torque; diagonal torque,False
+terrain,50,0.8,2,0.1728,0.0698,0.036,0.42,6.4156,0.8935,False,True,,False
+terrain,50,0.8,3,0.1728,0.0741,0.034,0.604,6.4599,0.9005,False,True,,False
+terrain,50,0.8,5,0.1728,0.079,0.018,0.818,6.343,0.8576,False,True,,False
+terrain,50,1.0,2,0.216,0.0721,0.018,0.17,6.4138,0.8927,False,True,,True
+terrain,50,1.0,3,0.216,0.0753,0.016,0.352,6.4569,0.8968,False,True,,True
+terrain,50,1.0,5,0.216,0.0827,0.016,0.552,6.3294,0.853,False,False,diagonal torque,True
+terrain,100,0.6,2,0.1296,0.0662,0.062,0.866,6.2072,0.9093,False,False,diagonal torque,True
+terrain,100,0.6,3,0.1296,0.0692,0.064,1.048,6.3034,0.92,False,False,diagonal torque,True
+terrain,100,0.6,5,0.1296,0.0714,0.058,1.196,6.028,0.8804,False,True,,True
+terrain,100,0.8,2,0.1728,0.0697,0.052,0.24,6.2712,0.9084,False,True,,False
+terrain,100,0.8,3,0.1728,0.0708,0.046,0.396,6.2835,0.9185,False,True,,False
+terrain,100,0.8,5,0.1728,0.0745,0.038,0.596,5.9348,0.8896,False,True,,False
+terrain,100,1.0,2,0.216,0.0706,0.048,0.048,6.2565,0.9043,False,True,,False
+terrain,100,1.0,3,0.216,0.0727,0.038,0.142,6.2503,0.9066,False,True,,False
+terrain,100,1.0,5,0.216,0.0762,0.038,0.306,6.1359,0.8886,False,True,,False
+terrain,250,0.6,2,0.1296,0.0664,0.062,0.674,6.2046,0.9113,False,False,diagonal torque,True
+terrain,250,0.6,3,0.1296,0.0688,0.06,0.878,6.2,0.9221,False,True,,True
+terrain,250,0.6,5,0.1296,0.0698,0.056,0.974,5.7808,0.9129,False,True,,True
+terrain,250,0.8,2,0.1728,0.0697,0.05,0.156,6.2532,0.9121,False,True,,False
+terrain,250,0.8,3,0.1728,0.0703,0.046,0.274,6.1078,0.9154,False,True,,False
+terrain,250,0.8,5,0.1728,0.0719,0.042,0.25,5.8772,0.8965,False,True,,False
+terrain,250,1.0,2,0.1944,0.0699,0.05,0.0,6.2546,0.9121,False,True,,False
+terrain,250,1.0,3,0.2147,0.0716,0.046,0.0,6.1733,0.9105,False,True,,False
+terrain,250,1.0,5,0.216,0.0726,0.042,0.088,5.7563,0.8862,False,True,,False
+rough,ideal,1.0,5,0.1591,0.0479,0.144,0.0,10.402,0.9997,False,True,,False
+rough,50,0.6,2,0.1296,0.0467,0.08,0.678,10.5542,0.9998,False,False,forward torque; slope torque; bump torque,False
+rough,50,0.6,3,0.1296,0.05,0.082,1.668,10.4595,0.9997,False,False,forward torque; slope torque; bump torque,False
+rough,50,0.6,5,0.1296,0.0527,1.094,4.012,10.4857,0.9348,False,False,forward torque; slope too short; slope torque; bump torque,False
+rough,50,0.8,2,0.1728,0.047,0.08,0.09,10.5338,0.9999,False,False,forward torque; slope torque,False
+rough,50,0.8,3,0.1728,0.0502,0.08,0.59,10.4484,0.9995,False,False,forward torque; slope torque; bump torque,False
+rough,50,0.8,5,0.1728,0.0539,0.154,1.862,10.5441,0.9495,False,False,forward torque; slope too short; slope torque; bump torque,False
+rough,50,1.0,2,0.216,0.0468,0.08,0.008,10.5363,0.9998,False,False,forward torque; slope torque,False
+rough,50,1.0,3,0.216,0.0508,0.098,0.22,10.4522,0.9996,False,False,forward torque; slope torque; bump torque,False
+rough,50,1.0,5,0.216,0.0582,0.1,0.928,11.3602,0.9687,False,False,forward torque; slope torque; bump torque,False
+rough,100,0.6,2,0.1296,0.0506,1.564,1.566,11.1616,0.9997,False,False,forward torque; slope torque; bump torque,False
+rough,100,0.6,3,0.1296,0.0467,0.09,0.234,10.4278,0.9997,False,False,forward torque; slope torque; bump torque,False
+rough,100,0.6,5,0.1296,0.0518,0.09,1.168,10.4517,0.9998,False,False,forward torque; slope torque; bump torque,False
+rough,100,0.8,2,0.1728,0.0477,0.812,0.036,10.4771,0.9997,False,False,forward torque; slope torque; bump torque,False
+rough,100,0.8,3,0.1728,0.0468,0.1,0.014,10.4286,0.9994,False,False,forward torque; slope torque,False
+rough,100,0.8,5,0.1728,0.0513,0.1,0.282,10.4572,0.9995,False,False,forward torque; slope torque; bump torque,False
+rough,100,1.0,2,0.216,0.0478,0.842,0.002,10.4771,0.9997,False,False,forward torque; slope torque; bump torque,False
+rough,100,1.0,3,0.216,0.0468,0.09,0.002,10.4286,0.9999,False,False,forward torque; slope torque,False
+rough,100,1.0,5,0.216,0.0516,0.1,0.01,10.4619,0.9996,False,False,forward torque; slope torque,False
+rough,250,0.6,2,0.1296,0.045,0.076,0.018,10.5066,0.9994,False,True,,True
+rough,250,0.6,3,0.1296,0.0461,0.112,0.02,10.4287,0.9994,False,False,slope torque,True
+rough,250,0.6,5,0.1188,0.0486,0.002,0.0,10.4284,0.0,False,False,forward torque; slope torque; bump rejected,True
+rough,250,0.8,2,0.1478,0.0449,0.076,0.0,10.5066,0.9994,False,True,,True
+rough,250,0.8,3,0.1625,0.0461,0.108,0.0,10.4287,0.9998,False,False,slope torque,True
+rough,250,0.8,5,0.1728,0.0486,0.106,0.024,10.4284,0.9998,False,False,forward torque; slope torque,True
+rough,250,1.0,2,0.1478,0.0449,0.076,0.0,10.5066,0.9994,False,True,,True
+rough,250,1.0,3,0.1625,0.0461,0.108,0.0,10.4287,0.9998,False,False,slope torque,True
+rough,250,1.0,5,0.216,0.0486,0.106,0.008,10.4284,0.9997,False,False,forward torque; slope torque,True

@@ -90,15 +90,37 @@ def make_gait(config, dt, mode):
     return CrawlGait(config, dt, rough=mode == "rough")
 
 
+class ServoLink:
+    """Commands to the servos at a limited rate.
+
+    The gait is sampled once per period. The servos hold each target for a whole period
+    and receive it one period after it was sampled.
+    """
+
+    def __init__(self, angles, rate, dt):
+        self.samples = round(1 / (rate * dt))
+        if self.samples < 1 or abs(self.samples * rate * dt - 1) > 1e-6:
+            raise ValueError(f"{rate} Hz is not a whole number of {dt} s samples")
+        self.held = self.waiting = np.array(angles)
+        self.count = 0
+
+    def __call__(self, target):
+        if self.count % self.samples == 0:
+            self.held, self.waiting = self.waiting, np.array(target)
+        self.count += 1
+        return self.held
+
+
 def walk(config, model, command, duration, mode="crawl", viewer=None, data=None, imu_noise=0.0,
-         start=(0.0, 0.0), done=None):
+         start=(0.0, 0.0), done=None, servo_rate=None):
     """Follow a command for duration seconds with a gait from GAITS.
 
     command is (vx, vy, yaw rate) or a function of time that returns it.
 
     imu_noise is the standard deviation of the measured tilt in degrees, drawn
     anew for every sample. start is where the robot stands first, on flat ground.
-    done(data) ends the walk early when it returns True. Raises GaitError if the gait
+    done(data) ends the walk early when it returns True. servo_rate is the rate in Hz of
+    the commands to the servos, see ServoLink; by default they follow every sample. Raises GaitError if the gait
     rejects a step.
     """
     data = data or mujoco.MjData(model)
@@ -106,6 +128,7 @@ def walk(config, model, command, duration, mode="crawl", viewer=None, data=None,
     data.qpos[:2] = start
     gait = make_gait(config, model.opt.timestep, mode)
     actuators = [model.actuator(f"{leg}_{joint}").id for leg in config["legs"] for joint in JOINTS]
+    link = ServoLink(gait.angles, servo_rate, model.opt.timestep) if servo_rate else np.asarray
     base = data.body("base")
     efforts = []  # absolute torque of every joint at every sample
     tilt = yaw = 0.0
@@ -114,7 +137,7 @@ def walk(config, model, command, duration, mode="crawl", viewer=None, data=None,
     def advance(target):
         nonlocal tilt, yaw, heading
         started = time.perf_counter()
-        data.ctrl[actuators] = target
+        data.ctrl[actuators] = link(target)
         mujoco.mj_step(model, data)
         rotation = base.xmat.reshape(3, 3)
         tilt = max(tilt, math.degrees(math.acos(np.clip(rotation[2, 2], -1, 1))))
@@ -143,7 +166,7 @@ def walk(config, model, command, duration, mode="crawl", viewer=None, data=None,
         efforts.max(axis=0),
         np.sqrt((efforts**2).mean(axis=0)),
         longest_run(efforts > stall / 2) * model.opt.timestep,
-        (efforts >= 0.999 * stall).sum(axis=0) * model.opt.timestep,
+        (efforts >= 0.999 * model.actuator_forcerange[actuators, 1]).sum(axis=0) * model.opt.timestep,
     ]
     per_joint = [values.reshape(-1, len(JOINTS)) for values in per_joint]
     return Result(gait.body.copy(), moved, tilt, *per_joint, tilt >= FALL_TILT)
