@@ -50,9 +50,21 @@ gait:                       # crawl, one leg at a time
   shift_time: 0.25          # s, all feet down while the body moves
   swing_time: 0.35          # s, one foot in the air
   lift_height: 0.015        # peak, at mid-swing
+  probe_depth: 0.0          # the swing aims this far below the expected ground
+  travel_share: 1.0         # share of the swing with horizontal motion, centred
+  landing_tilt: 90          # deg, corner rise that signals a landed foot; 90 is off
+  lean_filter: 0.01         # s, low-pass on the IMU tilt
   support_margin: 0.015     # body centre to the edge of the support triangle
   acceleration: 0.005       # m/s2, avoids torque peaks when starting or changing direction
   stance_inset: 0.008       # footholds this much closer to the body than standing
+
+rough_gait:                 # replaces gait values on slopes and over bumps, up to 1 cm/s
+  shift_time: 0.30
+  swing_time: 0.50
+  lift_height: 0.024
+  probe_depth: 0.003
+  landing_tilt: 0.15
+  travel_share: 0.5         # up, across, down
 
 limits:
   max_inward_stride: 0.015  # a lifted foot exceeds the knee limit beyond this

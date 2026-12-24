@@ -39,7 +39,7 @@ def test_body_is_supported_before_one_leg_swings(command):
     gait = CrawlGait(CONFIG, DT)
     names = list(gait.legs)
     for _ in range(20):  # past the acceleration
-        ground_before = np.array(list(gait.feet.values()))
+        ground_before = np.array(list(gait.feet().values()))
         feet = feet_in_body(gait, gait.step(command))
         lifted = names.index(gait.last_leg)
         stance = [i for i in range(len(names)) if i != lifted]
@@ -112,7 +112,7 @@ def test_bad_step_is_rejected_and_leaves_state_unchanged(gait_change, command, r
         for _ in range(60):
             before = copy.deepcopy(vars(gait))
             gait.step(command)
-    for key in ("feet", "reference", "body", "angles", "command", "order", "last_leg"):
+    for key in ("reference", "body", "angles", "command", "order", "last_leg"):
         np.testing.assert_equal(getattr(gait, key), before[key])
 
 
@@ -152,4 +152,66 @@ def test_walks_in_simulation(name):
     assert result.tilt < 2
     np.testing.assert_allclose(result.moved[:2], result.planned[:2], atol=0.02)
     assert result.moved[2] == pytest.approx(result.planned[2], abs=np.radians(5))
+    assert result.torque.max() < TORQUE_BUDGET
+
+
+def test_foot_stops_when_its_corner_of_the_body_rises():
+    gait = CrawlGait(CONFIG, DT, rough=True)
+    level, apex = np.array([0, 0, 1.0]), gait.shift_samples + gait.swing_samples // 2
+    for _ in range(apex + 5):
+        gait.update([0, 0, 0], level)
+    azimuth = gait.legs[gait.last_leg].azimuth
+    corner = np.array([np.cos(azimuth), np.sin(azimuth), 0]) * np.sin(np.radians(1))
+
+    before = gait.angles
+    assert not np.allclose(gait.update([0, 0, 0], level - corner), before)  # sinking is ignored
+    for _ in range(5):
+        gait.update([0, 0, 0], level + corner)
+    held = gait.angles
+    while gait.sample < len(gait.targets):
+        np.testing.assert_array_equal(gait.update([0, 0, 0], level + corner), held)
+
+
+@pytest.mark.parametrize("uphill", [0, 60, 180, 270])
+def test_body_is_supported_along_gravity_on_a_slope(uphill):
+    """Standing parallel to a slope, the plan must shift the body uphill."""
+    direction = np.radians(uphill)
+    lean = -np.sin(np.radians(10)) * np.array([np.cos(direction), np.sin(direction)])
+    gait = CrawlGait(CONFIG, DT)
+    for _ in range(4):
+        targets = gait.step([0, 0, 0], lean)
+        gait.angles = targets[gait.shift_samples - 1]  # end of the shift, all feet down
+        feet = gait.feet(lean)
+        lifted = list(feet).index(gait.last_leg)
+        points = np.array(list(feet.values()))[:, :2]
+        after, before = points[(lifted + 1) % 4], points[lifted - 1]
+        edge = (before - after) / np.linalg.norm(before - after)
+        margin = np.array([edge[1], -edge[0]]) @ (gait.body[:2] - after)
+        assert margin >= GAIT["support_margin"] - 1e-6
+        gait.angles = targets[-1]
+
+
+@pytest.mark.parametrize("imu_noise", [0, 0.1])
+def test_climbs_slope_within_torque_budget(imu_noise):
+    config, model = load(scene="slope")
+    result = walk(config, model, [0.01, 0, 0], 60, rough=True, imu_noise=imu_noise)
+    assert not result.fell
+    assert result.moved[0] > 0.45
+    assert result.torque.max() < TORQUE_BUDGET
+
+
+@pytest.mark.parametrize("shift", [0, 0.008, 0.016, 0.024])
+def test_crosses_bump(shift):
+    """The torque budget is not met here; acceptance.py reports the peaks."""
+    config, model = load(scene="bump")
+    model.geom("bump").pos[0] += shift
+    result = walk(config, model, [0.01, 0, 0], 60, rough=True)
+    assert not result.fell
+    assert result.moved[0] > 0.5 + shift
+
+
+@pytest.mark.parametrize("name", ["forward", "turn-left"])
+def test_flat_walking_tolerates_imu_noise(name):
+    result = walk(CONFIG, MODEL, COMMANDS[name], duration=10, imu_noise=0.3)
+    assert not result.fell
     assert result.torque.max() < TORQUE_BUDGET

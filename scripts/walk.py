@@ -4,6 +4,7 @@ Usage:
   python scripts/walk.py forward               # watch one direction in the viewer
   python scripts/walk.py all --headless        # measure every direction, no window
   python scripts/walk.py left --speed 0.01 --duration 60
+  python scripts/walk.py forward --scene slope --rough --duration 70
 """
 import argparse
 import contextlib
@@ -53,14 +54,15 @@ def command_for(direction, speed, turn_rate):
     return np.array(DIRECTIONS[direction]) * [speed, speed, turn_rate]
 
 
-def walk(config, model, command, duration, viewer=None, data=None):
+def walk(config, model, command, duration, rough=False, viewer=None, data=None, imu_noise=0.0):
     """Follow a constant command for whole gait steps covering at least duration.
 
-    Raises GaitError if the gait rejects a step.
+    imu_noise is the standard deviation of the measured tilt in degrees, drawn
+    anew for every sample. Raises GaitError if the gait rejects a step.
     """
     data = data or mujoco.MjData(model)
     mujoco.mj_resetDataKeyframe(model, data, model.key("stand").id)
-    gait = CrawlGait(config, model.opt.timestep)
+    gait = CrawlGait(config, model.opt.timestep, rough)
     actuators = [model.actuator(f"{leg}_{joint}").id for leg in gait.legs for joint in JOINTS]
     base = data.body("base")
     peak = np.zeros(len(actuators))
@@ -83,12 +85,21 @@ def walk(config, model, command, duration, viewer=None, data=None):
             time.sleep(max(0.0, model.opt.timestep - (time.perf_counter() - started)))
         return tilt < FALL_TILT and (viewer is None or viewer.is_running())
 
+    noise = np.random.default_rng(0)
+
+    def imu_up():
+        """Direction opposite to gravity in the body frame, from the IMU attitude."""
+        w, x, y, z = data.sensor("imu_quat").data
+        up = np.array([2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)])
+        return up + noise.normal(0, math.radians(imu_noise), 3)
+
     running = all(advance(gait.angles) for _ in range(round(SETTLE_TIME / model.opt.timestep)))
     start = np.array([*base.xpos[:2], yaw])
-    for _ in range(math.ceil(duration / gait.step_time)):
+    samples = math.ceil(duration / gait.step_time) * (gait.shift_samples + gait.swing_samples)
+    for _ in range(samples):
         if not running:
             break
-        running = all(advance(target) for target in gait.step(command))
+        running = advance(gait.update(command, imu_up()))
     moved = np.array([*base.xpos[:2], yaw]) - start
     return Result(gait.body.copy(), moved, tilt, peak.reshape(-1, len(JOINTS)), tilt >= FALL_TILT)
 
@@ -109,13 +120,16 @@ def report(name, result, limit):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("direction", nargs="?", default="forward", choices=[*DIRECTIONS, "all"])
-    parser.add_argument("--speed", type=float, default=0.02, help="m/s (default %(default)s)")
-    parser.add_argument("--turn-rate", type=float, default=0.2, help="rad/s (default %(default)s)")
+    parser.add_argument("--speed", type=float, help="m/s (default 0.02, rough 0.01)")
+    parser.add_argument("--turn-rate", type=float, help="rad/s (default 0.2, rough 0.1)")
     parser.add_argument("--duration", type=float, default=20, help="s per direction (default %(default)s)")
     parser.add_argument("--headless", action="store_true", help="run without a viewer, faster than real time")
     parser.add_argument("--scene", default="scene", choices=["scene", "slope", "bump"])
+    parser.add_argument("--rough", action="store_true", help="slower, higher steps for slopes and bumps")
     parser.add_argument("--version", default="v1")
     args = parser.parse_args()
+    speed = args.speed if args.speed is not None else 0.01 if args.rough else 0.02
+    turn_rate = args.turn_rate if args.turn_rate is not None else 0.1 if args.rough else 0.2
 
     config, model = load(args.version, args.scene)
     data = mujoco.MjData(model)
@@ -131,8 +145,8 @@ def main():
             if viewer and not viewer.is_running():
                 break
             try:
-                result = walk(config, model, command_for(name, args.speed, args.turn_rate),
-                              args.duration, viewer, data)
+                result = walk(config, model, command_for(name, speed, turn_rate),
+                              args.duration, args.rough, viewer, data)
             except GaitError as error:
                 print(f"\n{name}: {error}")
                 failed = True

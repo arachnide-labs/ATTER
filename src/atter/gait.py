@@ -5,12 +5,17 @@ The gait runs in steps. Each step moves one leg and has two phases:
      least support_margin inside the triangle of the three feet that stay down;
   2. swing: the body stands still while that leg moves to its next foothold.
 
-A step is planned completely before it is returned. Every sample of every leg
-goes through the inverse kinematics, so a step that breaks a joint limit or the
+A step is planned completely before it starts. Every sample of every leg goes
+through the inverse kinematics, so a step that breaks a joint limit or the
 servo speed limit is rejected as a whole.
 
-The planner is open loop: it tracks where the feet and the body should be and
-never uses measured joint angles.
+The only feedback is the direction of gravity from the IMU; joint angles are
+the commanded ones. It is used twice:
+  - Landing: a foot that touches the ground pushes its corner of the body up.
+    The swing aims below the expected ground and stops at that signal.
+  - Terrain: commanded angles plus the measured tilt give the height of each
+    foothold. The body follows the plane through the feet, and support is judged
+    along gravity, so on a slope the body leans uphill.
 """
 import math
 
@@ -44,15 +49,33 @@ def ease(s):
     return (1 - np.cos(math.pi * s)) / 2
 
 
+def rotation(yaw, lean):
+    """Body-to-ground rotations. lean holds x and y of the up direction in the
+    body frame; it is zero when the body is level."""
+    ux, uy = lean[..., 0], lean[..., 1]
+    uz = np.sqrt(1 - ux**2 - uy**2)
+    k = 1 / (1 + uz)
+    c, s = np.cos(yaw), np.sin(yaw)
+    zero, one = np.zeros_like(uz), np.ones_like(uz)
+    # Shortest rotation that brings the up direction to z, then the heading.
+    tilt = np.array([[1 - k * ux**2, -k * ux * uy, -ux], [-k * ux * uy, 1 - k * uy**2, -uy], [ux, uy, uz]])
+    turn = np.array([[c, -s, zero], [s, c, zero], [zero, zero, one]])
+    return np.einsum("ij...,jk...->...ik", turn, tilt)
+
+
 class CrawlGait:
-    def __init__(self, config, dt):
-        """config is the parsed config.yaml, dt the time between samples in seconds."""
-        g = config["gait"]
+    def __init__(self, config, dt, rough=False):
+        """config is the parsed config.yaml, dt the time between samples in seconds.
+        rough selects the slower, higher steps for slopes and bumps."""
+        g = {**config["gait"], **(config["rough_gait"] if rough else {})}
         self.dt = dt
         self.shift_samples = max(1, round(g["shift_time"] / dt))
         self.swing_samples = max(1, round(g["swing_time"] / dt))
         self.step_time = (self.shift_samples + self.swing_samples) * dt
         self.lift_height = g["lift_height"]
+        self.probe_depth = g["probe_depth"]
+        self.travel_share = g["travel_share"]
+        self.landing_signal = math.sin(math.radians(g["landing_tilt"]))
         self.support_margin = g["support_margin"]
         self.order = tuple(g["leg_order"])
         self.turn_order = {1: self.order, -1: self.order[::-1]}  # by sign of yaw rate
@@ -62,25 +85,56 @@ class CrawlGait:
             raise ValueError(f"gait leg_order must name every leg once, got {self.order}")
 
         stand = np.radians([config["joints"][joint]["stand"] for joint in JOINTS])
-        self.nominal = {name: leg.forward(stand) for name, leg in self.legs.items()}
+        nominal = {name: leg.forward(stand) for name, leg in self.legs.items()}
+        self.foot_radius = np.linalg.norm(nominal[self.order[0]][:2])
+        self.height = -nominal[self.order[0]][2]  # body above the plane of the feet
         # Footholds lie closer to the body than the standing feet, which leaves the
         # knees room to stretch at the ends of a stride.
-        scale = 1 - g["stance_inset"] / np.linalg.norm(self.nominal[self.order[0]][:2])
-        self.footholds = {name: foot * [scale, scale, 1] for name, foot in self.nominal.items()}
+        scale = 1 - g["stance_inset"] / self.foot_radius
+        self.footholds = {name: foot[:2] * scale for name, foot in nominal.items()}
         self.angles = np.tile(stand, len(self.legs))  # last target, legs in config order
-        # Ground frame: origin under the starting pose, z = 0 at body height.
-        self.feet = {name: foot.copy() for name, foot in self.nominal.items()}
-        self.reference = np.zeros(3)  # path of the command, without the body shift
-        self.body = np.zeros(3)  # planned body pose, with the body shift
+        self.reference = np.zeros(3)  # x, y, yaw of the command, without the body shift
+        self.body = np.zeros(3)  # planned x, y, yaw with the body shift
         self.last_leg = self.order[-1]
         self.command = np.zeros(3)  # speed reached so far
         # Largest change per step; turning is limited by the same speed at the feet.
         change = g["acceleration"] * self.step_time
-        radius = np.linalg.norm(self.nominal[self.order[0]][:2])
-        self.max_change = np.array([change, change, change / radius])
-        self.foot_radius = radius
+        self.max_change = np.array([change, change, change / self.foot_radius])
+        self.targets = np.empty((0, len(self.angles)))
+        self.sample = 0
+        self.lean = None  # smoothed IMU lean
+        self.smoothing = min(1.0, dt / g["lean_filter"])
+        self.airborne = None  # lean while the foot is in the air
+        self.landed = False
 
-    def step(self, command):
+    def update(self, command, up):
+        """Return the joint targets for the next sample.
+
+        up is the direction opposite to gravity in the body frame, from the IMU.
+        The command is read at the start of each step.
+        """
+        lean = np.asarray(up, dtype=float)[:2]
+        if self.lean is not None:
+            lean = self.lean + self.smoothing * (lean - self.lean)
+        self.lean = lean
+        if self.sample == len(self.targets):
+            self.targets = self.step(command, lean)
+            self.sample = 0
+            self.landed = False
+        if self.sample == self.shift_samples:
+            self.targets = np.vstack([self.targets[: self.sample], self._replan_swing(lean)])
+        if self.sample == self.shift_samples + self.swing_samples // 2:
+            self.airborne = lean
+        elif self.sample > self.shift_samples + self.swing_samples // 2 and not self.landed:
+            azimuth = self.legs[self.last_leg].azimuth
+            rise = (lean - self.airborne) @ [math.cos(azimuth), math.sin(azimuth)]
+            self.landed = rise > self.landing_signal
+        if not self.landed:
+            self.angles = self.targets[self.sample]
+        self.sample += 1
+        return self.angles
+
+    def step(self, command, lean=(0.0, 0.0)):
         """Plan the next step for a (vx, vy, yaw rate) command in the body frame.
 
         The speed approaches the command at the configured acceleration.
@@ -97,66 +151,109 @@ class CrawlGait:
         if abs(command[2]) * self.foot_radius > math.hypot(command[0], command[1]):
             order = self.turn_order[1 if command[2] > 0 else -1]
         name = order[(order.index(self.last_leg) + 1) % len(order)]
+
+        feet = self.feet(lean)
+        points = np.array(list(feet.values()))
+        slope_x, slope_y, level = np.linalg.lstsq(
+            np.column_stack([points[:, :2], np.ones(len(points))]), points[:, 2], rcond=None
+        )[0]
+        slope = np.array([slope_x, slope_y])
+        steepness = math.sqrt(1 + slope @ slope)
+
         reference = compose(self.reference, twist_motion(command, self.step_time))
-        body = self._supported(reference, name)
+        body = self._supported(reference, name, feet)
+        c, s = math.cos(body[2]), math.sin(body[2])
+        goal_lean = np.array([c * slope_x + s * slope_y, -s * slope_x + c * slope_y]) / steepness
+        start = np.array([*self.body[:2], 0, self.body[2], *lean])
+        goal = np.array([*body[:2], level + slope @ body[:2] + self.height * steepness, body[2], *goal_lean])
+        t = np.arange(1, self.shift_samples + 1) / self.shift_samples
+        shift = start + ease(t)[:, None] * (goal - start)
 
         # The foothold is centred on the reference halfway through its use.
-        ahead = twist_motion(command, self.step_time * len(self.order) / 2)
-        foothold = self._place(compose(reference, ahead), self.footholds[name])
-
-        s = np.arange(1, self.swing_samples + 1) / self.swing_samples
-        start = self.feet[name]
-        swing = start + ease(s)[:, None] * (foothold - start)
-        swing[:, 2] += self.lift_height * np.sin(math.pi * s) ** 2  # peak at mid-swing
+        ahead = compose(reference, twist_motion(command, self.step_time * len(self.order) / 2))
+        foothold = compose(ahead, [*self.footholds[name], 0])[:2]
+        ground = feet[name][2] + slope @ (foothold - feet[name][:2])
+        swing = self._swing_path(feet[name], foothold, ground)
 
         targets = np.vstack([
-            self._solve(self._body_path(body), self.feet),
-            self._solve(np.tile(body, (self.swing_samples, 1)), {**self.feet, name: swing}),
+            self._solve(shift, feet),
+            self._solve(np.tile(goal, (self.swing_samples, 1)), {**feet, name: swing}),
         ])
-        self._check_speed(targets)
+        self._check_speed(self.angles, targets)
 
-        self.feet = {**self.feet, name: foothold}
+        self.foothold, self.ground = foothold, swing[-1, 2] + self.probe_depth - goal[2]
         self.reference, self.body, self.angles = reference, body, targets[-1]
         self.command, self.order, self.last_leg = command, order, name
         return targets
 
-    def _supported(self, pose, lifted):
+    def feet(self, lean=(0.0, 0.0)):
+        """Foot positions for the last targets: ground axes, height from the body."""
+        matrix = rotation(self.body[2], np.asarray(lean, dtype=float))
+        origin = [*self.body[:2], 0]
+        return {
+            name: origin + matrix @ leg.forward(self.angles[3 * i : 3 * i + 3])
+            for i, (name, leg) in enumerate(self.legs.items())
+        }
+
+    def _replan_swing(self, lean):
+        """Swing from the attitude the body really has after the shift.
+
+        If a foot had no ground under it, the body has dropped onto that foot
+        during the shift. The stance legs hold still and the swing starts from where
+        the foot is now. If this is rejected, all feet are still on the ground.
+        """
+        self.angles = self.targets[self.shift_samples - 1]
+        start = self.feet(lean)[self.last_leg]
+        swing = self._swing_path(start, self.foothold, self.ground)
+        leg = self.legs[self.last_leg]
+        local = (swing - [*self.body[:2], 0]) @ rotation(self.body[2], lean)
+        targets = np.tile(self.angles, (len(swing), 1))
+        i = 3 * list(self.legs).index(self.last_leg)
+        try:
+            targets[:, i : i + 3] = [leg.inverse(point) for point in local]
+        except KinematicsError as error:
+            raise GaitError(f"swing rejected: {error}") from error
+        self._check_speed(self.angles, targets)
+        return targets
+
+    def _swing_path(self, start, foothold, ground):
+        """Up, across and down past the expected ground, highest at mid-stride."""
+        s = np.arange(1, self.swing_samples + 1) / self.swing_samples
+        across = ease(np.clip((s - 0.5) / self.travel_share + 0.5, 0, 1))
+        path = np.empty((len(s), 3))
+        path[:, :2] = start[:2] + across[:, None] * (foothold - start[:2])
+        end = ground - self.probe_depth
+        top = max(start[2], ground) + self.lift_height
+        profile = np.sin(math.pi * s) ** 2
+        path[:, 2] = np.where(s < 0.5, start[2] + profile * (top - start[2]), end + profile * (top - end))
+        return path
+
+    def _supported(self, pose, lifted, feet):
         """Move pose the shortest way to support_margin inside the edge that the
         two feet beside the lifted leg form. This is the only edge near the body."""
         names = list(self.legs)  # counter-clockwise around the body
         i = names.index(lifted)
-        after = self.feet[names[(i + 1) % len(names)]][:2]
-        before = self.feet[names[i - 1]][:2]
+        after = feet[names[(i + 1) % len(names)]][:2]
+        before = feet[names[i - 1]][:2]
         edge = (before - after) / np.linalg.norm(before - after)
         inward = np.array([edge[1], -edge[0]])  # away from the lifted leg
         missing = self.support_margin - (pose[:2] - after) @ inward
         return np.array([*(pose[:2] + max(0.0, missing) * inward), pose[2]])
 
-    def _body_path(self, goal):
-        s = np.arange(1, self.shift_samples + 1) / self.shift_samples
-        return self.body + ease(s)[:, None] * (goal - self.body)
-
-    @staticmethod
-    def _place(pose, point):
-        x, y, _ = compose(pose, [point[0], point[1], 0])
-        return np.array([x, y, point[2]])
-
-    def _solve(self, body_path, feet):
-        """Joint targets for a body path and feet given as points or paths."""
-        c, s = np.cos(body_path[:, 2]), np.sin(body_path[:, 2])
+    def _solve(self, poses, feet):
+        """Joint targets for body poses (x, y, z, yaw, lean) and feet as points or paths."""
+        matrices = rotation(poses[:, 3], poses[:, 4:])
         columns = []
         for name, leg in self.legs.items():
-            foot = np.broadcast_to(feet[name], (len(body_path), 3))
-            dx, dy = (foot[:, :2] - body_path[:, :2]).T
-            local = np.column_stack([c * dx + s * dy, -s * dx + c * dy, foot[:, 2]])
+            local = np.einsum("nji,nj->ni", matrices, feet[name] - poses[:, :3])
             try:
                 columns.append(np.array([leg.inverse(point) for point in local]))
             except KinematicsError as error:
                 raise GaitError(f"step rejected: {error}") from error
         return np.hstack(columns)
 
-    def _check_speed(self, targets):
-        speed = np.abs(np.diff(targets, axis=0, prepend=self.angles[None])) / self.dt
+    def _check_speed(self, start, targets):
+        speed = np.abs(np.diff(targets, axis=0, prepend=start[None])) / self.dt
         if speed.max() > self.speed_limit:
             leg, joint = divmod(int(speed.max(axis=0).argmax()), len(JOINTS))
             raise GaitError(

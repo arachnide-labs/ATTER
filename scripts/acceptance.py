@@ -11,9 +11,10 @@ from concurrent.futures import ProcessPoolExecutor
 from atter.gait import GaitError
 from walk import command_for, load, report, walk
 
-SPEED = 0.02  # m/s
+SPEED = {False: 0.02, True: 0.01}  # m/s, by rough mode
 TURN_RATE = 0.2  # rad/s
 # name: scene, direction, duration (s), goal along the direction (m or rad)
+# The slope and bump scenes use the rough gait.
 # On the slope and the bump the goal puts all four feet well past the obstacle's
 # first edge: 0.5 m up the slope, and 0.1 m clear of the bump.
 RUNS = {
@@ -22,16 +23,22 @@ RUNS = {
     "left 2 m": ("scene", "left", 106, 2.0),
     "right 2 m": ("scene", "right", 106, 2.0),
     "turn 360 deg": ("scene", "turn-left", 36, math.tau),
-    "slope 10 deg": ("slope", "forward", 60, 0.7),
-    "bump 15 mm": ("bump", "forward", 40, 0.5),
+    "slope 10 deg": ("slope", "forward", 80, 0.7),
 }
+# Where the feet land relative to the bump decides how hard it is, so the bump is
+# moved in quarters of the 32 mm stride.
+BUMP_SHIFTS = (0, 0.008, 0.016, 0.024)
+RUNS |= {f"bump +{shift * 1000:.0f} mm": ("bump", "forward", 60, 0.5 + shift) for shift in BUMP_SHIFTS}
 
 
 def run(name, version):
-    scene, direction, duration, _ = RUNS[name]
+    scene, direction, duration, goal = RUNS[name]
     config, model = load(version, scene)
+    rough = scene != "scene"
+    if scene == "bump":
+        model.geom("bump").pos[0] += goal - 0.5
     try:
-        return walk(config, model, command_for(direction, SPEED, TURN_RATE), duration)
+        return walk(config, model, command_for(direction, SPEED[rough], TURN_RATE), duration, rough)
     except GaitError as error:
         return error
 
