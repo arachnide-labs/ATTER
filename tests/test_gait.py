@@ -5,7 +5,8 @@ import pytest
 
 from atter.gait import CrawlGait, GaitError
 from atter.kinematics import JOINTS
-from walk import DIRECTIONS, command_for, load, walk
+from acceptance import torque_ok
+from walk import DIRECTIONS, Result, command_for, load, longest_run, walk
 
 CONFIG, MODEL = load()
 GAIT = CONFIG["gait"]
@@ -202,12 +203,34 @@ def test_climbs_slope_within_torque_budget(imu_noise):
 
 @pytest.mark.parametrize("shift", [0, 0.008, 0.016, 0.024])
 def test_crosses_bump(shift):
-    """The torque budget is not met here; acceptance.py reports the peaks."""
     config, model = load(scene="bump")
     model.geom("bump").pos[0] += shift
     result = walk(config, model, [0.01, 0, 0], 60, rough=True)
     assert not result.fell
     assert result.moved[0] > 0.5 + shift
+    assert torque_ok("bump", result, TORQUE_BUDGET)
+
+
+def test_longest_run_restarts_after_a_break():
+    flags = np.array([[1, 0], [1, 0], [0, 0], [1, 0], [1, 0], [1, 0], [0, 0]], dtype=bool)
+    assert longest_run(flags).tolist() == [3, 0]
+
+
+@pytest.mark.parametrize(
+    "peak, over, stall, rms, bump_ok",
+    [
+        (0.216, 0.3, 0.05, 0.05, True),
+        (0.216, 0.31, 0.05, 0.05, False),
+        (0.216, 0.3, 0.06, 0.05, False),
+        (0.216, 0.3, 0.05, 0.108, False),
+    ],
+)
+def test_only_the_bump_accepts_short_torque_peaks(peak, over, stall, rms, bump_ok):
+    values = (np.full((4, 3), value) for value in (peak, rms, over, stall))
+    result = Result(np.zeros(3), np.zeros(3), 0.0, *values, False)
+    assert torque_ok("bump", result, TORQUE_BUDGET) is bump_ok
+    assert not torque_ok("slope", result, TORQUE_BUDGET)
+    assert not torque_ok("scene", result, TORQUE_BUDGET)
 
 
 @pytest.mark.parametrize("name", ["forward", "turn-left"])

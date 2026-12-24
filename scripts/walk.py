@@ -40,7 +40,11 @@ class Result:
     planned: np.ndarray  # x, y (m) and yaw (rad) the gait asked for
     moved: np.ndarray  # x, y (m) and yaw (rad) the body reached
     tilt: float  # deg, largest angle between body z and vertical
-    torque: np.ndarray  # N m, peak per joint, shape (legs, 3)
+    # Per joint, shape (legs, 3):
+    torque: np.ndarray  # N m, peak
+    rms: np.ndarray  # N m
+    over_budget: np.ndarray  # s, longest unbroken time above half of stall
+    at_stall: np.ndarray  # s, total time at the stall limit
     fell: bool
 
 
@@ -54,6 +58,15 @@ def command_for(direction, speed, turn_rate):
     return np.array(DIRECTIONS[direction]) * [speed, speed, turn_rate]
 
 
+def longest_run(flags):
+    """Length of the longest unbroken run of True in each column."""
+    longest = current = np.zeros(flags.shape[1], dtype=int)
+    for row in flags:
+        current = (current + 1) * row
+        longest = np.maximum(longest, current)
+    return longest
+
+
 def walk(config, model, command, duration, rough=False, viewer=None, data=None, imu_noise=0.0):
     """Follow a constant command for whole gait steps covering at least duration.
 
@@ -65,18 +78,18 @@ def walk(config, model, command, duration, rough=False, viewer=None, data=None, 
     gait = CrawlGait(config, model.opt.timestep, rough)
     actuators = [model.actuator(f"{leg}_{joint}").id for leg in gait.legs for joint in JOINTS]
     base = data.body("base")
-    peak = np.zeros(len(actuators))
+    efforts = []  # absolute torque of every joint at every sample
     tilt = yaw = 0.0
     heading = 0.0
 
     def advance(target):
-        nonlocal tilt, yaw, heading, peak
+        nonlocal tilt, yaw, heading
         started = time.perf_counter()
         data.ctrl[actuators] = target
         mujoco.mj_step(model, data)
         rotation = base.xmat.reshape(3, 3)
         tilt = max(tilt, math.degrees(math.acos(np.clip(rotation[2, 2], -1, 1))))
-        peak = np.maximum(peak, np.abs(data.actuator_force[actuators]))
+        efforts.append(np.abs(data.actuator_force[actuators]))
         measured = math.atan2(rotation[1, 0], rotation[0, 0])
         yaw += math.remainder(measured - heading, math.tau)  # keep counting past 180 deg
         heading = measured
@@ -101,7 +114,16 @@ def walk(config, model, command, duration, rough=False, viewer=None, data=None, 
             break
         running = advance(gait.update(command, imu_up()))
     moved = np.array([*base.xpos[:2], yaw]) - start
-    return Result(gait.body.copy(), moved, tilt, peak.reshape(-1, len(JOINTS)), tilt >= FALL_TILT)
+    efforts = np.array(efforts)
+    stall = config["servo"]["stall_torque"]
+    per_joint = [
+        efforts.max(axis=0),
+        np.sqrt((efforts**2).mean(axis=0)),
+        longest_run(efforts > stall / 2) * model.opt.timestep,
+        (efforts >= 0.999 * stall).sum(axis=0) * model.opt.timestep,
+    ]
+    per_joint = [values.reshape(-1, len(JOINTS)) for values in per_joint]
+    return Result(gait.body.copy(), moved, tilt, *per_joint, tilt >= FALL_TILT)
 
 
 def report(name, result, limit):
