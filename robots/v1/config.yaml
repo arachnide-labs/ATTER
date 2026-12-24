@@ -61,6 +61,7 @@ gait:                       # crawl, one leg at a time
   release_height: 0         # m, a landed foot pulls back at most this far; 0 is off
   release_speed: 0.03       # m/s
   release_share: 0.8        # stop when the corner rise falls to this share of its peak
+  raise_limit: 0            # m, a step out of reach may lift the body at most this much; 0 is off
   support_margin: 0.015     # body centre to the edge of the support triangle
   acceleration: 0.005       # m/s2, avoids torque peaks when starting or changing direction
   stance_inset: 0.008       # footholds this much closer to the body than standing
@@ -74,6 +75,7 @@ rough_gait:                 # replaces gait values on slopes and over bumps, up 
   probe_depth: 0.003
   landing_tilt: 0.25
   release_height: 0.006
+  raise_limit: 0.006
   travel_share: 0.5         # up, across, down
 
 trot_gait:                  # diagonal pairs, main gait; SIMULATION ONLY at this speed

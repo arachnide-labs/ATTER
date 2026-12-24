@@ -63,6 +63,7 @@ def rotation(yaw, lean):
     return np.einsum("ij...,jk...->...ik", turn, tilt)
 
 
+RAISE_STEP = 0.001  # m, the body is raised in steps of this size to bring a step into reach
 RELEASE_TIME = 0.1  # s, a step may last this much longer to finish the release
 
 
@@ -124,6 +125,7 @@ class CrawlGait:
         self.travel_share = g["travel_share"]
         self.landing_signal = math.sin(math.radians(g["landing_tilt"]))
         self.release_height = g["release_height"]
+        self.raise_limit = g["raise_limit"]
         self.release_speed = g["release_speed"]
         self.release_share = g["release_share"]
         # Largest change per step; turning is limited by the same speed at the feet.
@@ -217,7 +219,20 @@ class CrawlGait:
         The speed approaches the command at the configured acceleration.
         Returns joint targets with shape (samples, 3 * legs), coxa, femur, knee
         per leg. Raises GaitError and keeps the state if a limit is exceeded.
+
+        A foot on top of an obstacle can end up so close to the body that its knee has
+        no room left. The body then rises for this step, by as little as possible and
+        at most by raise_limit.
         """
+        for i in range(round(self.raise_limit / RAISE_STEP) + 1):
+            try:
+                return self._plan(command, lean, self.height + i * RAISE_STEP)
+            except GaitError as error:
+                rejection = rejection if i else error
+        raise rejection
+
+    def _plan(self, command, lean, height):
+        """The targets of step for a given height of the body above the feet."""
         change = np.asarray(command, dtype=float) - self.command
         command = self.command + np.clip(change, -self.max_change, self.max_change)
 
@@ -243,7 +258,7 @@ class CrawlGait:
         c, s = math.cos(body[2]), math.sin(body[2])
         goal_lean = np.array([c * slope_x + s * slope_y, -s * slope_x + c * slope_y]) / steepness
         start = np.array([*self.body[:2], 0, self.body[2], *lean])
-        goal = np.array([*body[:2], level + slope @ body[:2] + self.height * steepness, body[2], *goal_lean])
+        goal = np.array([*body[:2], level + slope @ body[:2] + height * steepness, body[2], *goal_lean])
         t = np.arange(1, self.shift_samples + 1) / self.shift_samples
         shift = start + ease(t)[:, None] * (goal - start)
 

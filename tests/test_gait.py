@@ -7,7 +7,7 @@ import pytest
 
 from atter.gait import CrawlGait, GaitError
 from atter.kinematics import JOINTS
-from walk import DIRECTIONS, ServoLink, command_for, imu_up, load, longest_run, torque_ok, walk
+from walk import DIRECTIONS, ServoLink, command_for, imu_up, load, longest_run, set_servos, torque_ok, walk
 
 CONFIG, MODEL = load()
 GAIT = CONFIG["gait"]
@@ -211,6 +211,27 @@ def test_crosses_bump(shift):
     assert not result.fell
     assert result.moved[0] > 0.5 + shift
     assert torque_ok(config, "rough", result)
+
+
+def test_body_rises_only_for_a_step_out_of_reach():
+    config, model = load(scene="bump")
+    set_servos(model, config, 2, 0.8)
+    model.geom("bump").pos[0] += 0.024
+    raises = []
+
+    class Recorder(CrawlGait):
+        def _plan(self, command, lean, height):
+            targets = super()._plan(command, lean, height)  # not reached for a rejected step
+            raises.append(height - self.height)
+            return targets
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("walk.CrawlGait", Recorder)
+        result = walk(config, model, [0.01, 0, 0], 60, "rough")
+    assert not result.fell and result.moved[0] > 0.5 + 0.024
+    raised = np.array(raises) > 0
+    assert 0 < raised.sum() <= 0.1 * len(raises)
+    assert max(raises) <= config["rough_gait"]["raise_limit"] + 1e-9
 
 
 def test_longest_run_restarts_after_a_break():
