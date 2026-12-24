@@ -33,7 +33,11 @@ DIRECTIONS = {
     "turn-right": (0, 0, -1),
 }
 # Gait names and the config section with their default speed.
-GAITS = {"trot": "trot_gait", "crawl": "gait", "rough": "rough_gait"}
+GAITS = {"trot": "trot_gait", "crawl": "gait", "rough": "rough_gait", "sport": "sport_gait"}
+# Torque criterion of the sport gait, for every joint. In simulation only.
+SPORT_MAX_PEAK = 0.14  # N m
+SPORT_MAX_OVER_BUDGET = 0.05  # s without a break above half of stall
+SPORT_MAX_RMS = 0.07  # N m
 SETTLE_TIME = 0.5  # s, stand still before the first step
 FALL_TILT = 30  # deg
 
@@ -77,13 +81,15 @@ def longest_run(flags):
 
 
 def make_gait(config, dt, mode):
-    if mode == "trot":
+    if mode in ("trot", "sport"):  # they differ only in speed
         return TrotGait(config, dt)
     return CrawlGait(config, dt, rough=mode == "rough")
 
 
 def walk(config, model, command, duration, mode="crawl", viewer=None, data=None, imu_noise=0.0):
-    """Follow a constant command for duration seconds with a gait from GAITS.
+    """Follow a command for duration seconds with a gait from GAITS.
+
+    command is (vx, vy, yaw rate) or a function of time that returns it.
 
     imu_noise is the standard deviation of the measured tilt in degrees, drawn
     anew for every sample. Raises GaitError if the gait rejects a step.
@@ -117,10 +123,11 @@ def walk(config, model, command, duration, mode="crawl", viewer=None, data=None,
 
     running = all(advance(gait.angles) for _ in range(round(SETTLE_TIME / model.opt.timestep)))
     start = np.array([*base.xpos[:2], yaw])
-    for _ in range(math.ceil(duration / model.opt.timestep)):
+    for sample in range(math.ceil(duration / model.opt.timestep)):
         if not running:
             break
-        running = advance(gait.update(command, imu_up(data) + noise.normal(0, math.radians(imu_noise), 3)))
+        wanted = command(sample * model.opt.timestep) if callable(command) else command
+        running = advance(gait.update(wanted, imu_up(data) + noise.normal(0, math.radians(imu_noise), 3)))
     moved = np.array([*base.xpos[:2], yaw]) - start
     efforts = np.array(efforts)
     stall = config["servo"]["stall_torque"]
@@ -156,10 +163,13 @@ def main():
     parser.add_argument("--headless", action="store_true", help="run without a viewer, faster than real time")
     parser.add_argument("--scene", default="scene", choices=["scene", "slope", "bump"])
     parser.add_argument("--gait", default="trot", choices=GAITS, help="trot for flat ground, rough for slopes "
-                        "and bumps, crawl for slow careful walking (default %(default)s)")
+                        "and bumps, crawl for slow careful walking, sport for flat ground in simulation only "
+                        "(default %(default)s)")
     parser.add_argument("--rough", dest="gait", action="store_const", const="rough", help="short for --gait rough")
     parser.add_argument("--version", default="v1")
     args = parser.parse_args()
+    if args.gait == "sport" and args.scene != "scene":
+        parser.error("the sport gait is for flat ground only")
 
     config, model = load(args.version, args.scene)
     defaults = config[GAITS[args.gait]]
@@ -167,6 +177,9 @@ def main():
     turn_rate = args.turn_rate if args.turn_rate is not None else defaults["turn_rate"]
     data = mujoco.MjData(model)
     limit = config["servo"]["stall_torque"] / 2
+    if args.gait == "sport":
+        limit = SPORT_MAX_PEAK
+        print("SPORT GAIT: simulation only, real servos not tested")
     names = list(DIRECTIONS) if args.direction == "all" else [args.direction]
     failed = False
     opened = contextlib.nullcontext() if args.headless else mujoco.viewer.launch_passive(model, data)

@@ -64,9 +64,10 @@ def rotation(yaw, lean):
 
 
 class CrawlGait:
-    def __init__(self, config, dt, rough=False):
+    def __init__(self, config, dt, rough=False, angles=None):
         """config is the parsed config.yaml, dt the time between samples in seconds.
-        rough selects the slower, higher steps for slopes and bumps."""
+        rough selects the slower, higher steps for slopes and bumps. angles are the
+        present joint targets with all feet down; the default is the standing pose."""
         g = config["gait"]
         self.config = config
         self.dt = dt
@@ -86,7 +87,8 @@ class CrawlGait:
         # knees room to stretch at the ends of a stride.
         scale = 1 - g["stance_inset"] / self.foot_radius
         self.footholds = {name: foot[:2] * scale for name, foot in nominal.items()}
-        self.angles = np.tile(stand, len(self.legs))  # last target, legs in config order
+        # Last target, legs in config order.
+        self.angles = np.tile(stand, len(self.legs)) if angles is None else np.array(angles)
         self.reference = np.zeros(3)  # x, y, yaw of the command, without the body shift
         self.body = np.zeros(3)  # planned x, y, yaw with the body shift
         self.last_leg = self.previous_leg = self.order[-1]

@@ -208,7 +208,7 @@ def test_crosses_bump(shift):
     result = walk(config, model, [0.01, 0, 0], 60, "rough")
     assert not result.fell
     assert result.moved[0] > 0.5 + shift
-    assert torque_ok("bump", result, TORQUE_BUDGET)
+    assert torque_ok("bump", "rough", result, TORQUE_BUDGET)
 
 
 def test_longest_run_restarts_after_a_break():
@@ -228,9 +228,9 @@ def test_longest_run_restarts_after_a_break():
 def test_only_the_bump_accepts_short_torque_peaks(peak, over, stall, rms, bump_ok):
     values = (np.full((4, 3), value) for value in (peak, rms, over, stall))
     result = Result(np.zeros(3), np.zeros(3), 0.0, *values, False)
-    assert torque_ok("bump", result, TORQUE_BUDGET) is bump_ok
-    assert not torque_ok("slope", result, TORQUE_BUDGET)
-    assert not torque_ok("scene", result, TORQUE_BUDGET)
+    assert torque_ok("bump", "rough", result, TORQUE_BUDGET) is bump_ok
+    assert not torque_ok("slope", "rough", result, TORQUE_BUDGET)
+    assert not torque_ok("scene", "trot", result, TORQUE_BUDGET)
 
 
 @pytest.mark.parametrize("name", ["forward", "turn-left"])

@@ -139,7 +139,7 @@ def test_trot_speed_out_of_reach_stops_the_robot_and_shows_why(monkeypatch):
     assert "rejected" in teleop.message
     assert teleop.standing  # W is still held
     teleop.release("W")
-    monkeypatch.setitem(CONFIG["trot_gait"], "speed", 0.05)
+    monkeypatch.setitem(CONFIG["trot_gait"], "speed", SPEED)
     teleop.press("W")
     run(teleop, 3)
     assert teleop.message == "" and not teleop.standing
@@ -148,14 +148,54 @@ def test_trot_speed_out_of_reach_stops_the_robot_and_shows_why(monkeypatch):
 @pytest.mark.parametrize("seed", range(8))
 def test_random_keys_never_make_the_joints_jump(seed):
     random = np.random.default_rng(seed)
-    teleop = Teleop(CONFIG, DT)
+    teleop = Teleop(CONFIG, DT, flat=True)
     angles = [teleop.gait.angles.copy()]
     for _ in range(30):
-        for key in random.choice([*MOVES, "SHIFT", "SPACE"], 2, replace=False):
+        for key in random.choice([*MOVES, "SHIFT", "SPACE", "T"], 2, replace=False):
             (teleop.release if key in teleop.keys else teleop.press)(str(key))
         angles.extend(run(teleop, random.uniform(0.1, 2)))
     speed = np.abs(np.diff(angles, axis=0)).max() / DT
     assert speed < CONFIG["servo"]["no_load_speed"]
+
+
+def test_sport_is_off_by_default_and_switches_while_walking():
+    teleop = Teleop(CONFIG, DT, flat=True)
+    teleop.press("W")
+    run(teleop, 3)
+    assert not teleop.sport and teleop.gait.command[0] == pytest.approx(SPEED)
+    teleop.press("T")
+    teleop.release("T")
+    run(teleop, 3)
+    assert teleop.gait.command[0] == pytest.approx(CONFIG["sport_gait"]["speed"])
+    assert not teleop.standing and teleop.message == ""
+    teleop.press("T")
+    run(teleop, 3)
+    assert teleop.gait.command[0] == pytest.approx(SPEED)
+    teleop.press("T")
+    teleop.reset()
+    assert not teleop.sport
+
+
+def test_sport_is_refused_unless_the_ground_is_flat():
+    teleop = Teleop(CONFIG, DT)
+    teleop.press("T")
+    assert not teleop.sport and "flat ground" in teleop.notice
+
+
+def test_shift_overrides_sport():
+    command, rough = command_from_keys({"W", "SHIFT"}, CONFIG, sport=True)
+    np.testing.assert_allclose(command, [CONFIG["rough_gait"]["speed"], 0, 0])
+    assert rough
+
+
+@pytest.mark.parametrize("keys", [keys for keys in COMBINATIONS if "SHIFT" not in keys], ids="+".join)
+def test_every_combination_walks_in_sport_mode(keys):
+    teleop = Teleop(CONFIG, DT, flat=True)
+    for key in ("T", *keys):
+        teleop.press(key)
+    run(teleop, 6)
+    assert teleop.message == ""
+    np.testing.assert_allclose(teleop.gait.command, command_from_keys(set(keys), CONFIG, True)[0], atol=1e-12)
 
 
 def test_losing_focus_releases_every_key():

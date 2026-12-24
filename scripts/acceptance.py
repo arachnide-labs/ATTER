@@ -4,6 +4,7 @@ Usage: python scripts/acceptance.py [v1]
 
 Exits with 1 if a run misses its goal or a joint breaks the torque criterion:
   - flat ground and slope: peak torque stays within half of stall;
+  - sport gait, simulation only: higher limits, see SPORT_* in walk.py;
   - bump: short peaks are accepted, see BUMP_* below.
 """
 import math
@@ -11,7 +12,9 @@ import sys
 from concurrent.futures import ProcessPoolExecutor
 
 from atter.gait import GaitError
-from walk import GAITS, command_for, load, report, walk
+from walk import (
+    GAITS, SPORT_MAX_OVER_BUDGET, SPORT_MAX_PEAK, SPORT_MAX_RMS, command_for, load, report, walk
+)
 
 # name: scene, gait, direction, duration (s), goal along the direction (m or rad)
 # The speeds come from the config.
@@ -19,7 +22,7 @@ from walk import GAITS, command_for, load, report, walk
 # first edge: 0.5 m up the slope, and 0.1 m clear of the bump.
 RUNS = {
     f"{gait} {name}": ("scene", gait, direction, duration, goal)
-    for gait, travel_time, turn_time in (("trot", 44, 24), ("crawl", 106, 36))
+    for gait, travel_time, turn_time in (("trot", 28, 14), ("sport", 19, 10), ("crawl", 106, 36))
     for name, direction, duration, goal in (  # feet slip a little, so turns take longer than planned
         ("forward 2 m", "forward", travel_time, 2.0),
         ("backward 2 m", "backward", travel_time, 2.0),
@@ -39,7 +42,13 @@ BUMP_MAX_AT_STALL = 0.05  # s in total at the stall limit
 # The RMS torque must also stay below half of stall.
 
 
-def torque_ok(scene, result, budget):
+def torque_ok(scene, gait, result, budget):
+    if gait == "sport":
+        return bool(
+            result.torque.max() <= SPORT_MAX_PEAK
+            and result.over_budget.max() <= SPORT_MAX_OVER_BUDGET
+            and result.rms.max() < SPORT_MAX_RMS
+        )
     if scene == "bump":
         return bool(
             result.over_budget.max() <= BUMP_MAX_OVER_BUDGET
@@ -67,18 +76,18 @@ def main(version="v1"):
     summary = []
     with ProcessPoolExecutor(max_workers=6) as pool:
         for name, result in zip(RUNS, pool.map(run, RUNS, [version] * len(RUNS))):
-            scene, _, direction, _, goal = RUNS[name]
+            scene, gait, direction, _, goal = RUNS[name]
             if isinstance(result, GaitError):
                 print(f"\n{name}: {result}")
                 summary.append((name, False, False))
                 continue
-            report(name, result, budget)
-            if scene == "bump":
+            report(name, result, SPORT_MAX_PEAK if gait == "sport" else budget)
+            if scene == "bump" or gait == "sport":
                 print(f"  worst joint: {result.over_budget.max():.3f} s in a row over budget, "
                       f"{result.at_stall.max():.3f} s at stall, RMS {result.rms.max():.3f} N m")
             progress = result.moved @ command_for(direction, 1, 1)
             reached = not result.fell and progress >= goal
-            summary.append((name, reached, torque_ok(scene, result, budget)))
+            summary.append((name, reached, torque_ok(scene, gait, result, budget)))
     print(f"\n{'run':<18} goal  torque")
     for name, reached, light in summary:
         print(f"{name:<18} {'pass' if reached else 'FAIL'}  {'pass' if light else 'FAIL'}")

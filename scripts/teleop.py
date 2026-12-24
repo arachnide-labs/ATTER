@@ -5,6 +5,7 @@ Usage: python scripts/teleop.py [--scene scene|slope|bump] [--version v1]
   W / S      forward / backward       Space   stop
   A / D      left / right             R       reset
   Q / E      turn left / right        Shift   hold for the rough gait
+  T          sport mode on / off: faster, flat ground and simulation only
   Mouse drag turns the camera, the wheel zooms, Esc closes the window.
 """
 import argparse
@@ -18,10 +19,10 @@ import numpy as np
 
 from atter.kinematics import JOINTS
 from atter.teleop import Teleop
-from walk import FALL_TILT, SETTLE_TIME, imu_up, load
+from walk import FALL_TILT, SPORT_MAX_PEAK, SETTLE_TIME, imu_up, load
 
 KEYS = {
-    **{getattr(glfw, f"KEY_{name}"): name for name in "WASDQE"},
+    **{getattr(glfw, f"KEY_{name}"): name for name in "WASDQET"},
     glfw.KEY_LEFT_SHIFT: "SHIFT",
     glfw.KEY_RIGHT_SHIFT: "SHIFT",
     glfw.KEY_SPACE: "SPACE",
@@ -29,18 +30,18 @@ KEYS = {
 MAX_CATCH_UP = 0.05  # s of simulation per frame; a slow computer runs in slow motion
 DRAG = 0.25  # deg of camera rotation per pixel
 SPEED_WINDOW = {False: 0.7, True: 3.2}  # s, one round of steps of the trot and the rough gait
-HELP = "W/S\nA/D\nQ/E\nShift\nSpace\nR\nMouse", (
-    "forward / backward\nleft / right\nturn\nrough gait (slope, bump)\nstop\nreset\ncamera, zoom"
+HELP = "W/S\nA/D\nQ/E\nShift\nT\nSpace\nR\nMouse", (
+    "forward / backward\nleft / right\nturn\nrough gait (slope, bump)\nsport on / off (simulation only)\nstop\nreset\ncamera, zoom"
 )
 
 
 class Simulation:
     """The robot in MuJoCo, driven by a Teleop. Knows nothing about the window."""
 
-    def __init__(self, config, model):
+    def __init__(self, config, model, flat=True):
         self.model = model
         self.data = mujoco.MjData(model)
-        self.teleop = Teleop(config, model.opt.timestep)
+        self.teleop = Teleop(config, model.opt.timestep, flat)
         self.budget = config["servo"]["stall_torque"] / 2
         self.names = [f"{leg}_{joint}" for leg in config["legs"] for joint in JOINTS]
         self.actuators = [model.actuator(name).id for name in self.names]
@@ -54,10 +55,13 @@ class Simulation:
         self.tilt = self.max_tilt = 0.0
         self.torque = np.zeros(len(self.names))
         self.peak = np.zeros(len(self.names))
-        self.fell = False
+        self.fell = self.sport = False
         self.track = deque(maxlen=round(max(SPEED_WINDOW.values()) / self.model.opt.timestep))
 
     def step(self):
+        if self.teleop.sport != self.sport:
+            self.sport = self.teleop.sport
+            self.peak[:] = 0  # the modes have different limits
         if not self.fell:
             self.data.ctrl[self.actuators] = self.teleop.update(imu_up(self.data))
         mujoco.mj_step(self.model, self.data)
@@ -87,17 +91,19 @@ class Simulation:
             # One line per part and per joint, so that it fits beside the status.
             reason = self.teleop.message.replace("rejected: ", "rejected\n").replace("], ", "]\n")
             return f"Stopped: {reason}\nRelease the keys to go on, or press R."
-        return ""
+        if self.teleop.sport and not self.teleop.rough:
+            return "SPORT MODE: simulation only, real servos not tested"
+        return self.teleop.notice
 
     def status(self):
         """Labels and values for the screen."""
         gait = self.teleop.gait
         speed, yaw_rate = self.speed()
         top = int(self.peak.argmax())
-        over = "  OVER BUDGET" if self.peak[top] > self.budget else ""
+        over = "  OVER BUDGET" if self.peak[top] > (SPORT_MAX_PEAK if self.sport else self.budget) else ""
         state = "fallen" if self.fell else "standing" if self.teleop.standing else "walking"
         return [
-            ("State", f"{state}, {'rough' if self.teleop.rough else 'trot'} gait"),
+            ("State", f"{state}, {'rough' if self.teleop.rough else 'sport' if self.teleop.sport else 'trot'} gait"),
             ("Speed", f"{speed * 1000:.0f} mm/s, {math.degrees(yaw_rate):+.0f} deg/s"),
             ("Target", f"{math.hypot(*gait.command[:2]) * 1000:.0f} mm/s, "
                        f"{math.degrees(gait.command[2]):+.0f} deg/s"),
@@ -207,7 +213,7 @@ def main():
     parser.add_argument("--scene", default="scene", choices=["scene", "slope", "bump"])
     parser.add_argument("--version", default="v1")
     args = parser.parse_args()
-    window = Window(Simulation(*load(args.version, args.scene)))
+    window = Window(Simulation(*load(args.version, args.scene), flat=args.scene == "scene"))
     try:
         window.run()
     finally:

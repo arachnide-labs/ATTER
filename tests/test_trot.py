@@ -6,10 +6,11 @@ import numpy as np
 import pytest
 import yaml
 
+from acceptance import torque_ok
 from atter.gait import GaitError
 from atter.kinematics import LegKinematics
 from atter.trot import TrotGait
-from walk import load, walk
+from walk import SPORT_MAX_OVER_BUDGET, SPORT_MAX_PEAK, SPORT_MAX_RMS, Result, load, walk
 
 CONFIG = yaml.safe_load((Path(__file__).resolve().parents[1] / "robots" / "v1" / "config.yaml").read_text())
 TROT = CONFIG["trot_gait"]
@@ -61,18 +62,17 @@ def test_speed_is_reached_at_the_acceleration_limit():
     gait = TrotGait(CONFIG, DT)
     run(gait, COMMANDS["forward"], 0.5 * V / TROT["acceleration"])
     assert 0 < gait.command[0] < V
-    run(gait, COMMANDS["forward"], V / TROT["acceleration"])
+    run(gait, COMMANDS["forward"], V / TROT["acceleration"] + 5 * TROT["smoothing"])
     np.testing.assert_allclose(gait.command, COMMANDS["forward"])
 
 
-def test_zero_command_returns_to_the_standing_pose():
+def test_zero_command_stops_with_the_feet_under_the_body():
     gait = TrotGait(CONFIG, DT)
-    stand = gait.angles.copy()
     run(gait, COMMANDS["arc"], 3)
     assert not gait.standing
-    run(gait, (0, 0, 0), 2.5)
+    run(gait, (0, 0, 0), 3)
     assert gait.standing
-    np.testing.assert_allclose(gait.angles, stand, atol=1e-5)
+    np.testing.assert_allclose(feet(gait.angles), gait.footholds, atol=1e-6)
 
 
 def test_speed_out_of_reach_is_rejected_and_the_gait_goes_on():
@@ -92,3 +92,43 @@ def test_robot_trots_within_the_torque_budget(name):
     assert result.tilt < 5
     assert result.torque.max() <= config["servo"]["stall_torque"] / 2
     assert result.moved[:2] @ command[:2] + result.moved[2] * command[2] > 0
+
+
+# Two unit commands that alternate faster than a round of steps settles.
+SUDDEN = {
+    "reverse": ((1, 0, 0), (-1, 0, 0)),
+    "sideways": ((1, 0, 0), (0, 1, 0)),
+    "stop": ((0.5, 0.5, 0), (0, 0, 0)),
+    "stop-in-arc": ((0.5, 0, 0.5), (0, 0, 0)),
+    "enter-turn": ((1, 0, 0), (0.5, 0, 0.5)),
+    "leave-turn": ((0, 0, 1), (1, 0, 0)),
+    "weave": ((0.5, 0, 0.5), (0.5, 0, -0.5)),
+}
+
+
+@pytest.mark.parametrize("mode", ["trot", "sport"])
+@pytest.mark.parametrize("name", SUDDEN)
+def test_sudden_moves_keep_the_torque_criterion(name, mode):
+    config, model = load()
+    g = config["sport_gait" if mode == "sport" else "trot_gait"]
+    commands = np.array(SUDDEN[name]) * [g["speed"], g["speed"], g["turn_rate"]]
+    result = walk(config, model, lambda t: commands[int(t / 1.13) % 2], 9, mode)
+    assert not result.fell and result.tilt < 5
+    if mode == "sport":
+        assert result.torque.max() <= SPORT_MAX_PEAK
+        assert result.over_budget.max() <= SPORT_MAX_OVER_BUDGET
+        assert result.rms.max() < SPORT_MAX_RMS
+    else:
+        assert result.torque.max() <= config["servo"]["stall_torque"] / 2
+
+
+@pytest.mark.parametrize(
+    "peak, over, rms, sport_ok",
+    [(0.14, 0.05, 0.069, True), (0.141, 0.05, 0.06, False), (0.14, 0.051, 0.06, False), (0.14, 0.05, 0.07, False)],
+)
+def test_only_sport_accepts_torque_above_the_budget(peak, over, rms, sport_ok):
+    values = (np.full((4, 3), value) for value in (peak, rms, over, 0))
+    result = Result(np.zeros(3), np.zeros(3), 0.0, *values, False)
+    budget = CONFIG["servo"]["stall_torque"] / 2
+    assert torque_ok("scene", "sport", result, budget) is sport_ok
+    assert not torque_ok("scene", "trot", result, budget)

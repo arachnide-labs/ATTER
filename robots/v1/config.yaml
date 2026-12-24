@@ -71,13 +71,21 @@ rough_gait:                 # replaces gait values on slopes and over bumps, up 
   travel_share: 0.5         # up, across, down
 
 trot_gait:                  # diagonal pairs, main gait on flat ground
-  speed: 0.05               # m/s
-  turn_rate: 0.37           # rad/s
+  speed: 0.08               # m/s
+  turn_rate: 0.60           # rad/s
   period: 0.70              # s, one step of all legs
   swing_share: 0.5          # of the period, at most 0.5 so that two feet stay down
-  lift_height: 0.008        # peak, at mid-swing; higher steps rock the body more
+  lift_height: 0.006        # peak, at mid-swing; higher steps rock the body more
   acceleration: 0.10        # m/s2
+  smoothing: 0.10           # s, rounds the start and the end of a speed change
+  stance_inset: 0.008       # footholds this much closer to the body than standing
+  body_raise: 0.004         # m, body this much higher than standing; keeps the knees off their limit
   center_time: 0.30         # s, body moves over the feet before the first step
+
+# SIMULATION ONLY until the real servos are tested: torque passes half of stall.
+sport_gait:                 # replaces trot_gait values, flat ground only, off by default
+  speed: 0.12               # m/s, the maximum
+  turn_rate: 0.90           # rad/s
 
 limits:
   max_inward_stride: 0.015  # a lifted foot exceeds the knee limit beyond this

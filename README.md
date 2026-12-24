@@ -4,7 +4,7 @@ A quadruped spider robot, designed in Fusion and simulated in MuJoCo. Named afte
 
 ![ATTER v1 standing in MuJoCo](robots/v1/docs/stand.png)
 
-**Status:** v1.0.0 is in simulation. It trots at 5 cm/s on flat ground, climbs a 10 degree slope and crosses a 15 mm bump, although the bump overloads the servos briefly; no physical robot has been built.
+**Status:** v1.0.0 is in simulation. It trots at 8 cm/s on flat ground, or 12 cm/s in a sport mode that is for simulation only until the servos are tested, climbs a 10 degree slope and crosses a 15 mm bump, although the bump overloads the servos briefly; no physical robot has been built.
 
 | | v1 |
 |---|---|

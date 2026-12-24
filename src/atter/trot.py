@@ -44,16 +44,20 @@ class TrotGait:
 
         stand = np.radians([config["joints"][joint]["stand"] for joint in JOINTS])
         self.footholds = np.array([leg.forward(stand) for leg in self.legs])
+        radius = np.linalg.norm(self.footholds[0, :2])
+        self.footholds[:, :2] *= 1 - g["stance_inset"] / radius
+        self.footholds[:, 2] -= g["body_raise"]
         self.angles = np.tile(stand, len(self.legs)) if angles is None else np.array(angles)
         # Foot positions in the body frame, without the lift of the swing.
         self.feet = np.array([
             leg.forward(q) for leg, q in zip(self.legs, self.angles.reshape(-1, len(JOINTS)))
         ])
-        radius = np.linalg.norm(self.footholds[0, :2])
         change = g["acceleration"] * CHECK_TIME
         self.max_change = np.array([change, change, change / radius])
         self.check_samples = max(1, round(CHECK_TIME / dt))
         self.center_samples = max(1, round(g["center_time"] / dt))
+        self.smoothing = min(1.0, CHECK_TIME / g["smoothing"]) if g["smoothing"] else 1.0
+        self.ramp = np.zeros(3)  # speed at the acceleration limit, before smoothing
         self.command = np.zeros(3)  # speed reached so far
         self.body = np.zeros(3)  # path walked so far: x, y, yaw
         self.sample = 0  # position in the period
@@ -112,13 +116,15 @@ class TrotGait:
 
         duration may be an array with one value per foot.
         """
-        result = np.array(feet, dtype=float)
-        for i, time in enumerate(np.broadcast_to(duration, len(result))):
-            x, y, yaw = twist_motion(velocity, time)
-            c, s = math.cos(yaw), math.sin(yaw)
-            dx, dy = result[i, 0] - x, result[i, 1] - y
-            result[i, :2] = c * dx + s * dy, -s * dx + c * dy
-        return result
+        vx, vy, rate = velocity
+        turn = rate * np.asarray(duration, dtype=float)
+        # Same arc as twist_motion, seen from the body halfway through the turn.
+        chord = duration * np.sinc(turn / math.tau)
+        c, s = np.cos(turn), np.sin(turn)
+        ch, sh = np.cos(turn / 2), np.sin(turn / 2)
+        dx = feet[:, 0] - chord * (ch * vx - sh * vy)
+        dy = feet[:, 1] - chord * (sh * vx + ch * vy)
+        return np.column_stack([c * dx + s * dy, -s * dx + c * dy, feet[:, 2]])
 
     def _move_feet(self):
         progress = self._progress()
@@ -140,16 +146,20 @@ class TrotGait:
         return list(self.feet + ease(s)[:, None, None] * shift)
 
     def _change_speed(self, command):
-        change = np.clip(command - self.command, -self.max_change, self.max_change)
-        if not change.any():
+        ramp = self.ramp + np.clip(command - self.ramp, -self.max_change, self.max_change)
+        gap = ramp - self.command
+        if not gap.any():
             return
+        close = np.abs(gap) < self.max_change / 10
+        speed = np.where(close, ramp, self.command + self.smoothing * gap)
         try:
-            self._check(self.command + change)
+            self._check(speed)
         except KinematicsError as error:
+            self.ramp = self.command
             if command.any():
                 raise GaitError(f"speed rejected: {error}") from error
             return  # keep the last good speed and try to slow down again later
-        self.command = self.command + change
+        self.ramp, self.command = ramp, speed
 
     def _check(self, velocity):
         """Raise KinematicsError if walking on at this velocity breaks a limit."""

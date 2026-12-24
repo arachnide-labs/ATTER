@@ -19,16 +19,18 @@ MOVES = {
 }
 ROUGH = "SHIFT"
 STOP = "SPACE"
+SPORT = "T"  # switches the sport mode on and off
 
 
-def command_from_keys(keys, config):
+def command_from_keys(keys, config, sport=False):
     """Return the (vx, vy, yaw rate) command and the rough flag for the held keys.
 
     Opposite keys cancel. Combined keys share the speed, because travel in x, in y
-    and turning all add to the stride of the outermost leg.
+    and turning all add to the stride of the outermost leg. The rough gait has no
+    sport speed.
     """
     rough = ROUGH in keys
-    g = config["rough_gait" if rough else "trot_gait"]
+    g = config["rough_gait" if rough else "sport_gait" if sport else "trot_gait"]
     direction = np.sum([MOVES[key] for key in keys if key in MOVES] or [(0, 0, 0)], axis=0)
     share = max(1, np.abs(direction).sum())
     return direction / share * [g["speed"], g["speed"], g["turn_rate"]], rough
@@ -40,11 +42,16 @@ class Teleop:
     With no key held the robot slows down, puts its feet under the body and stands
     still. STOP, or a speed the gait rejects, stops it with all feet down; it then
     ignores keys that are still held until they are released.
+
+    SPORT switches to a faster trot that exceeds the normal torque limit. It is for
+    simulation only until the real servos are tested, and needs flat=True, the
+    caller's word that the ground is flat.
     """
 
-    def __init__(self, config, dt):
+    def __init__(self, config, dt, flat=False):
         self.config = config
         self.dt = dt
+        self.flat = flat
         self.keys = set()
         self.reset()
 
@@ -52,7 +59,9 @@ class Teleop:
         """Start again from the standing pose. Held keys must be pressed again."""
         self.gait = TrotGait(self.config, self.dt)
         self.rough = False
-        self.message = ""
+        self.sport = False
+        self.message = ""  # why the gait rejected a step
+        self.notice = ""
         self.standing = True
         self.stopping = False  # the crawl has to stop after the present step
         self.blocked = bool(self._moves())
@@ -62,8 +71,11 @@ class Teleop:
         self.keys.add(key)
         if key == STOP:
             self.stopping = self.blocked = True
+        elif key == SPORT:
+            self.sport = self.flat and not self.sport
+            self.notice = "" if self.flat else "Sport mode is for flat ground only."
         elif key in MOVES and not self.blocked:
-            self.message = ""
+            self.message = self.notice = ""
 
     def release(self, key):
         self.keys.discard(key)
@@ -77,7 +89,7 @@ class Teleop:
 
     def update(self, up):
         """Return the joint targets for the next sample; up comes from the IMU."""
-        command, rough = command_from_keys(set() if self.blocked else self.keys, self.config)
+        command, rough = command_from_keys(set() if self.blocked else self.keys, self.config, self.sport)
         if command.any() and rough != self.rough:
             command = self._change_gait(rough, command)
         return self._crawl(command, up) if self.rough else self._trot(command)
@@ -89,8 +101,8 @@ class Teleop:
         """Change the gait if the robot can do so now; return the command to follow."""
         if rough:
             if not self.standing:
-                return np.zeros(3)  # the crawl starts from the standing pose
-            self.gait = CrawlGait(self.config, self.dt, rough=True)
+                return np.zeros(3)  # the crawl starts with all feet down under the body
+            self.gait = CrawlGait(self.config, self.dt, rough=True, angles=self.gait.angles)
         else:
             if not self.gait.step_done:
                 return np.zeros(3)  # finish the step, all feet must be down
