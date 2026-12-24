@@ -63,6 +63,9 @@ def rotation(yaw, lean):
     return np.einsum("ij...,jk...->...ik", turn, tilt)
 
 
+RELEASE_TIME = 0.1  # s, a step may last this much longer to finish the release
+
+
 class CrawlGait:
     def __init__(self, config, dt, rough=False, angles=None):
         """config is the parsed config.yaml, dt the time between samples in seconds.
@@ -99,6 +102,12 @@ class CrawlGait:
         self.smoothing = min(1.0, dt / g["lean_filter"])
         self.airborne = None  # lean while the foot is in the air
         self.landed = False
+        self.corner_lean = None  # lean with the slower filter that detects a landing
+        self.corner_smoothing = min(1.0, dt / g["landing_filter"])
+        self.peak_rise = 0.0  # highest corner rise since the landing
+        self.released = 0.0  # m, how far the landed foot has pulled back
+        self.releasing = False
+        self.extra_samples = round(RELEASE_TIME / dt)
         self.set_rough(rough)
 
     def set_rough(self, rough):
@@ -114,6 +123,9 @@ class CrawlGait:
         self.probe_depth = g["probe_depth"]
         self.travel_share = g["travel_share"]
         self.landing_signal = math.sin(math.radians(g["landing_tilt"]))
+        self.release_height = g["release_height"]
+        self.release_speed = g["release_speed"]
+        self.release_share = g["release_share"]
         # Largest change per step; turning is limited by the same speed at the feet.
         change = g["acceleration"] * self.step_time
         self.max_change = np.array([change, change, change / self.foot_radius])
@@ -135,9 +147,11 @@ class CrawlGait:
 
     def observe(self, up):
         """Smooth the IMU reading. Call this instead of update while standing still."""
-        lean = np.asarray(up, dtype=float)[:2]
-        if self.lean is not None:
-            lean = self.lean + self.smoothing * (lean - self.lean)
+        measured = np.asarray(up, dtype=float)[:2]
+        if self.lean is None:
+            self.lean = self.corner_lean = measured
+        lean = self.lean + self.smoothing * (measured - self.lean)
+        self.corner_lean = self.corner_lean + self.corner_smoothing * (measured - self.corner_lean)
         self.lean = lean
         return lean
 
@@ -155,15 +169,47 @@ class CrawlGait:
         if self.sample == self.shift_samples:
             self.targets = np.vstack([self.targets[: self.sample], self._replan_swing(lean)])
         if self.sample == self.shift_samples + self.swing_samples // 2:
-            self.airborne = lean
-        elif self.sample > self.shift_samples + self.swing_samples // 2 and not self.landed:
+            self.airborne = self.corner_lean
+        elif self.sample > self.shift_samples + self.swing_samples // 2:
             azimuth = self.legs[self.last_leg].azimuth
-            rise = (lean - self.airborne) @ [math.cos(azimuth), math.sin(azimuth)]
-            self.landed = rise > self.landing_signal
+            rise = (self.corner_lean - self.airborne) @ [math.cos(azimuth), math.sin(azimuth)]
+            if not self.landed and rise > self.landing_signal:
+                self.landed = True
+                self.peak_rise = rise
+                self.released = 0.0
+                self.releasing = self.release_height > 0
+            if self.releasing:
+                self._release(rise)
         if not self.landed:
             self.angles = self.targets[self.sample]
         self.sample += 1
+        longest = self.shift_samples + self.swing_samples + self.extra_samples
+        if self.step_done and self.releasing and self.sample < longest:
+            self.targets = np.vstack([self.targets, self.targets[-1:]])  # finish the release first
         return self.angles
+
+    def _release(self, rise):
+        """Pull the landed foot back a little per sample until it carries less load.
+
+        The tilt shows a landing late, when the target is already below the ground. The
+        servo would press against the ground until the next steps of the other legs. The
+        load is seen as the rise of the body corner above this foot.
+        """
+        self.peak_rise = max(self.peak_rise, rise)
+        change = min(self.release_speed * self.dt, self.release_height - self.released)
+        if rise < self.release_share * self.peak_rise or change < 1e-9:
+            self.releasing = False
+            return
+        leg = self.legs[self.last_leg]
+        i = 3 * list(self.legs).index(self.last_leg)
+        angles = self.angles.copy()
+        try:
+            angles[i : i + 3] = leg.inverse(leg.forward(angles[i : i + 3]) + [0, 0, change])
+        except KinematicsError:
+            self.releasing = False  # no room left, the foot keeps its place
+            return
+        self.angles = angles
+        self.released += change
 
     def step(self, command, lean=(0.0, 0.0)):
         """Plan the next step for a (vx, vy, yaw rate) command in the body frame.

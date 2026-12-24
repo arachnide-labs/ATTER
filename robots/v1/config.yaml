@@ -57,6 +57,10 @@ gait:                       # crawl, one leg at a time
   travel_share: 1.0         # share of the swing with horizontal motion, centred
   landing_tilt: 90          # deg, corner rise that signals a landed foot; 90 is off
   lean_filter: 0.01         # s, low-pass on the IMU tilt
+  landing_filter: 0.03      # s, low-pass on the IMU tilt that detects a landing
+  release_height: 0         # m, a landed foot pulls back at most this far; 0 is off
+  release_speed: 0.03       # m/s
+  release_share: 0.8        # stop when the corner rise falls to this share of its peak
   support_margin: 0.015     # body centre to the edge of the support triangle
   acceleration: 0.005       # m/s2, avoids torque peaks when starting or changing direction
   stance_inset: 0.008       # footholds this much closer to the body than standing
@@ -68,7 +72,8 @@ rough_gait:                 # replaces gait values on slopes and over bumps, up 
   swing_time: 0.50
   lift_height: 0.024
   probe_depth: 0.003
-  landing_tilt: 0.15
+  landing_tilt: 0.25
+  release_height: 0.006
   travel_share: 0.5         # up, across, down
 
 trot_gait:                  # diagonal pairs, main gait; SIMULATION ONLY at this speed

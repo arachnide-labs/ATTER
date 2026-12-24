@@ -1,11 +1,13 @@
 import copy
+import math
 
+import mujoco
 import numpy as np
 import pytest
 
 from atter.gait import CrawlGait, GaitError
 from atter.kinematics import JOINTS
-from walk import DIRECTIONS, command_for, load, longest_run, torque_ok, walk
+from walk import DIRECTIONS, ServoLink, command_for, imu_up, load, longest_run, torque_ok, walk
 
 CONFIG, MODEL = load()
 GAIT = CONFIG["gait"]
@@ -155,7 +157,9 @@ def test_walks_in_simulation(name):
 
 
 def test_foot_stops_when_its_corner_of_the_body_rises():
-    gait = CrawlGait(CONFIG, DT, rough=True)
+    config = copy.deepcopy(CONFIG)
+    config["rough_gait"]["release_height"] = 0  # the stop alone; the release has its own test
+    gait = CrawlGait(config, DT, rough=True)
     level, apex = np.array([0, 0, 1.0]), gait.shift_samples + gait.swing_samples // 2
     for _ in range(apex + 5):
         gait.update([0, 0, 0], level)
@@ -219,3 +223,53 @@ def test_flat_walking_tolerates_imu_noise(name):
     result = walk(CONFIG, MODEL, COMMANDS[name], duration=10, imu_noise=0.3)
     assert not result.fell
     assert torque_ok(CONFIG, "crawl", result)
+
+
+def land_and_release(rise_after):
+    """Tilt the body when the first rough swing is nearly down and return how far the
+    landed foot pulls back (m). rise_after(t) is the corner rise in degrees t s later."""
+    gait = CrawlGait(CONFIG, DT, rough=True)
+    leg = gait.legs[gait.order[0]]
+    i = 3 * list(gait.legs).index(leg.leg)
+    down = gait.shift_samples + round(0.8 * gait.swing_samples)
+    corner = np.array([math.cos(leg.azimuth), math.sin(leg.azimuth), 0])
+    heights = []
+    while not (gait.targets.size and gait.step_done):
+        rise = rise_after((gait.sample - down) * DT) if gait.sample >= down else 0
+        angles = gait.update([0, 0, 0], np.array([0, 0, 1]) + corner * math.sin(math.radians(rise)))
+        if gait.landed:
+            heights.append(leg.forward(angles[i : i + 3])[2])
+    assert gait.last_leg == leg.leg
+    return heights[-1] - heights[0] if heights else None
+
+
+def test_landed_foot_pulls_back_until_its_load_drops():
+    height = CONFIG["rough_gait"]["release_height"]
+    assert land_and_release(lambda t: 0.1) is None  # too small for a landing
+    loaded = land_and_release(lambda t: 1)
+    eased = land_and_release(lambda t: 1 if t < 0.04 else 0.5)
+    assert 0 < eased < loaded <= height + 1e-9
+
+
+@pytest.mark.parametrize("seed", [0, 1])
+def test_imu_noise_does_not_stop_a_foot_in_the_air(seed):
+    config, model = load()
+    dt = model.opt.timestep
+    data = mujoco.MjData(model)
+    mujoco.mj_resetDataKeyframe(model, data, model.key("stand").id)
+    gait = CrawlGait(config, dt, rough=True)
+    actuators = [model.actuator(f"{leg}_{joint}").id for leg in config["legs"] for joint in JOINTS]
+    link = ServoLink(gait.angles, config["servo"]["command_rate"], dt)
+    noise = np.random.default_rng(seed)
+    heights = []
+    landed = False
+    for _ in range(round(16 / dt)):
+        up = imu_up(data) + noise.normal(0, math.radians(0.1), 3)
+        data.ctrl[actuators] = link(gait.update([0.01, 0, 0], up))
+        mujoco.mj_step(model, data)
+        if gait.landed and not landed:
+            foot = model.geom(f"{gait.last_leg}_foot").id
+            heights.append(data.geom_xpos[foot][2] - model.geom_size[foot][0])
+        landed = gait.landed
+    # About 20 steps. Without the landing filter 16 of them stopped in the air.
+    assert (np.array(heights) > 0.001).sum() <= 1
