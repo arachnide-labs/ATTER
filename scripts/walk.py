@@ -1,0 +1,145 @@
+"""Walk ATTER with the crawl gait and report distance, tilt and peak torque.
+
+Usage:
+  python scripts/walk.py forward               # watch one direction in the viewer
+  python scripts/walk.py all --headless        # measure every direction, no window
+  python scripts/walk.py left --speed 0.01 --duration 60
+"""
+import argparse
+import contextlib
+import math
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import mujoco
+import mujoco.viewer
+import numpy as np
+import yaml
+
+from atter.gait import CrawlGait, GaitError
+from atter.kinematics import JOINTS
+
+ROOT = Path(__file__).resolve().parents[1]
+# Unit command (vx, vy, yaw rate): forward is +x, left is +y, yaw is counter-clockwise.
+DIRECTIONS = {
+    "forward": (1, 0, 0),
+    "backward": (-1, 0, 0),
+    "left": (0, 1, 0),
+    "right": (0, -1, 0),
+    "turn-left": (0, 0, 1),
+    "turn-right": (0, 0, -1),
+}
+SETTLE_TIME = 0.5  # s, stand still before the first step
+FALL_TILT = 30  # deg
+
+
+@dataclass
+class Result:
+    planned: np.ndarray  # x, y (m) and yaw (rad) the gait asked for
+    moved: np.ndarray  # x, y (m) and yaw (rad) the body reached
+    tilt: float  # deg, largest angle between body z and vertical
+    torque: np.ndarray  # N m, peak per joint, shape (legs, 3)
+    fell: bool
+
+
+def load(version="v1"):
+    folder = ROOT / "robots" / version
+    config = yaml.safe_load((folder / "config.yaml").read_text())
+    return config, mujoco.MjModel.from_xml_path(str(folder / "mjcf" / "scene.xml"))
+
+
+def command_for(direction, speed, turn_rate):
+    return np.array(DIRECTIONS[direction]) * [speed, speed, turn_rate]
+
+
+def walk(config, model, command, duration, viewer=None, data=None):
+    """Follow a constant command for whole gait steps covering at least duration.
+
+    Raises GaitError if the gait rejects a step.
+    """
+    data = data or mujoco.MjData(model)
+    mujoco.mj_resetDataKeyframe(model, data, model.key("stand").id)
+    gait = CrawlGait(config, model.opt.timestep)
+    actuators = [model.actuator(f"{leg}_{joint}").id for leg in gait.legs for joint in JOINTS]
+    base = data.body("base")
+    peak = np.zeros(len(actuators))
+    tilt = yaw = 0.0
+    heading = 0.0
+
+    def advance(target):
+        nonlocal tilt, yaw, heading, peak
+        started = time.perf_counter()
+        data.ctrl[actuators] = target
+        mujoco.mj_step(model, data)
+        rotation = base.xmat.reshape(3, 3)
+        tilt = max(tilt, math.degrees(math.acos(np.clip(rotation[2, 2], -1, 1))))
+        peak = np.maximum(peak, np.abs(data.actuator_force[actuators]))
+        measured = math.atan2(rotation[1, 0], rotation[0, 0])
+        yaw += math.remainder(measured - heading, math.tau)  # keep counting past 180 deg
+        heading = measured
+        if viewer:
+            viewer.sync()
+            time.sleep(max(0.0, model.opt.timestep - (time.perf_counter() - started)))
+        return tilt < FALL_TILT and (viewer is None or viewer.is_running())
+
+    running = all(advance(gait.angles) for _ in range(round(SETTLE_TIME / model.opt.timestep)))
+    start = np.array([*base.xpos[:2], yaw])
+    for _ in range(math.ceil(duration / gait.step_time)):
+        if not running:
+            break
+        running = all(advance(target) for target in gait.step(command))
+    moved = np.array([*base.xpos[:2], yaw]) - start
+    return Result(gait.body.copy(), moved, tilt, peak.reshape(-1, len(JOINTS)), tilt >= FALL_TILT)
+
+
+def report(name, result, limit):
+    x, y, yaw = result.moved * [1000, 1000, math.degrees(1)]
+    px, py, pyaw = result.planned * [1000, 1000, math.degrees(1)]
+    print(f"\n{name}{': FELL' if result.fell else ''}")
+    print(f"  moved     x {x:+.0f} mm, y {y:+.0f} mm, yaw {yaw:+.1f} deg")
+    print(f"  planned   x {px:+.0f} mm, y {py:+.0f} mm, yaw {pyaw:+.1f} deg")
+    print(f"  max tilt  {result.tilt:.2f} deg")
+    print(f"  peak torque in N m (budget {limit:.3f}, * = over)")
+    for leg, row in enumerate(result.torque, start=1):
+        cells = "  ".join(f"{j} {t:.3f}{'*' if t > limit else ' '}" for j, t in zip(JOINTS, row))
+        print(f"    L{leg}  {cells}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("direction", nargs="?", default="forward", choices=[*DIRECTIONS, "all"])
+    parser.add_argument("--speed", type=float, default=0.02, help="m/s (default %(default)s)")
+    parser.add_argument("--turn-rate", type=float, default=0.2, help="rad/s (default %(default)s)")
+    parser.add_argument("--duration", type=float, default=20, help="s per direction (default %(default)s)")
+    parser.add_argument("--headless", action="store_true", help="run without a viewer, faster than real time")
+    parser.add_argument("--version", default="v1")
+    args = parser.parse_args()
+
+    config, model = load(args.version)
+    data = mujoco.MjData(model)
+    limit = config["servo"]["stall_torque"] / 2
+    names = list(DIRECTIONS) if args.direction == "all" else [args.direction]
+    failed = False
+    opened = contextlib.nullcontext() if args.headless else mujoco.viewer.launch_passive(model, data)
+    with opened as viewer:
+        if viewer:
+            viewer.cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
+            viewer.cam.trackbodyid = model.body("base").id
+        for name in names:
+            if viewer and not viewer.is_running():
+                break
+            try:
+                result = walk(config, model, command_for(name, args.speed, args.turn_rate),
+                              args.duration, viewer, data)
+            except GaitError as error:
+                print(f"\n{name}: {error}")
+                failed = True
+                continue
+            report(name, result, limit)
+            failed |= result.fell
+    return int(failed)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

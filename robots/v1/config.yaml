@@ -45,5 +45,14 @@ electronics:                # masses est
   buck:    {mass: 0.003, pos: [0, -0.0245, 0.021],  size: [0.011, 0.0085, 0.0025]}
   wiring:  {mass: 0.055, pos: [0, 0, 0.010],        size: [0.045, 0.045, 0.015]}
 
+gait:                       # crawl, one leg at a time
+  leg_order: [L1, L2, L3, L4]  # reversed for clockwise turns
+  shift_time: 0.25          # s, all feet down while the body moves
+  swing_time: 0.35          # s, one foot in the air
+  lift_height: 0.015        # peak, at mid-swing
+  support_margin: 0.015     # body centre to the edge of the support triangle
+  acceleration: 0.005       # m/s2, avoids torque peaks when starting or changing direction
+  stance_inset: 0.008       # footholds this much closer to the body than standing
+
 limits:
   max_inward_stride: 0.015  # a lifted foot exceeds the knee limit beyond this

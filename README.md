@@ -4,7 +4,7 @@ A quadruped spider robot, designed in Fusion and simulated in MuJoCo. Named afte
 
 ![ATTER v1 standing in MuJoCo](robots/v1/docs/stand.png)
 
-**Status:** v1.0.0 is in simulation. It stands; walking is not implemented yet, and no physical robot has been built.
+**Status:** v1.0.0 is in simulation. It stands and walks on flat ground; no physical robot has been built.
 
 | | v1 |
 |---|---|
@@ -19,6 +19,7 @@ A quadruped spider robot, designed in Fusion and simulated in MuJoCo. Named afte
 ```bash
 pip install -e ".[dev]"
 python scripts/view.py     # open the MuJoCo viewer
+python scripts/walk.py     # walk forward; --help lists the other directions
 pytest                     # check the model
 ```
 
