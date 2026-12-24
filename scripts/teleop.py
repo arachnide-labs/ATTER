@@ -6,6 +6,7 @@ Usage: python scripts/teleop.py [--scene scene|slope|bump|arena] [--version v1]
   A / D      left / right             R       reset
   Q / E      turn left / right        Shift   hold for the rough gait
   T          slow mode on / off
+  G          terrain mode on / off: high steps for small obstacles, simulation only
   Mouse drag turns the camera, the wheel zooms, Esc closes the window.
 """
 import argparse
@@ -19,10 +20,10 @@ import numpy as np
 
 from atter.kinematics import JOINTS
 from atter.teleop import Teleop
-from walk import FALL_TILT, SCENES, SETTLE_TIME, TROT_MAX_PEAK, imu_up, load
+from walk import FALL_TILT, SCENES, SETTLE_TIME, TERRAIN_MAX_OVER_BUDGET, TROT_MAX_PEAK, imu_up, load
 
 KEYS = {
-    **{getattr(glfw, f"KEY_{name}"): name for name in "WASDQET"},
+    **{getattr(glfw, f"KEY_{name}"): name for name in "WASDQETG"},
     glfw.KEY_LEFT_SHIFT: "SHIFT",
     glfw.KEY_RIGHT_SHIFT: "SHIFT",
     glfw.KEY_SPACE: "SPACE",
@@ -30,9 +31,10 @@ KEYS = {
 MAX_CATCH_UP = 0.05  # s of simulation per frame; a slow computer runs in slow motion
 ZONE_MARGIN = 0.15  # m, about where the first foot enters a zone
 DRAG = 0.25  # deg of camera rotation per pixel
+STRICTNESS = ("terrain", "normal", "slow")  # loosest torque limits first
 SPEED_WINDOW = {False: 0.7, True: 3.2}  # s, one round of steps of the trot and the rough gait
-HELP = "W/S\nA/D\nQ/E\nShift\nT\nSpace\nR\nMouse", (
-    "forward / backward\nleft / right\nturn\nrough gait (slope, bump)\nslow mode on / off\nstop\nreset\ncamera, zoom"
+HELP = "W/S\nA/D\nQ/E\nShift\nT\nG\nSpace\nR\nMouse", (
+    "forward / backward\nleft / right\nturn\nrough gait (slope, bump)\nslow mode on / off\nterrain mode on / off (simulation only)\nstop\nreset\ncamera, zoom"
 )
 
 
@@ -63,14 +65,17 @@ class Simulation:
         self.torque = np.zeros(len(self.names))
         self.peak = np.zeros(len(self.names))
         self.fell = False
-        self.fast = not self.teleop.slow
-        self.fast_until = 0.0  # s, simulation time
+        self.run = np.zeros(len(self.names), dtype=int)  # samples in a row above half of stall
+        self.longest = 0
+        self.limits = self.teleop.mode
+        self.limits_until = 0.0  # s, simulation time
         self.track = deque(maxlen=round(max(SPEED_WINDOW.values()) / self.model.opt.timestep))
 
     def step(self):
-        if self.fast_limits() != self.fast:
-            self.fast = not self.fast
-            self.peak[:] = 0  # the modes have different limits
+        if self.limit_mode() != self.limits:
+            self.limits = self.limit_mode()
+            self.peak[:] = self.run[:] = 0  # the modes have different limits
+            self.longest = 0
         if not self.fell:
             self.data.ctrl[self.actuators] = self.teleop.update(imu_up(self.data))
         mujoco.mj_step(self.model, self.data)
@@ -80,18 +85,30 @@ class Simulation:
         self.fell |= self.tilt >= FALL_TILT
         self.torque = np.abs(self.data.actuator_force[self.actuators])
         self.peak = np.maximum(self.peak, self.torque)
+        self.run = (self.run + 1) * (self.torque > self.budget)
+        self.longest = max(self.longest, self.run.max())
         self.track.append((*self.data.qpos[:2], math.atan2(rotation[1, 0], rotation[0, 0])))
 
-    def fast_limits(self):
-        """Whether the torque limits of the normal speed apply: also while slowing down
-        and for one more round of steps, until all feet have left the long stride."""
+    def limit_mode(self):
+        """The mode whose torque limits apply. Stricter limits wait until the robot has
+        slowed down and all feet have finished the longer or higher steps."""
         if self.teleop.rough:
-            return False
+            return "slow"
         vx, vy, rate = self.teleop.gait.command
         share = math.hypot(vx, vy) / self.slow["speed"] + abs(rate) / self.slow["turn_rate"]
-        if not self.teleop.slow or share > 1.001:
-            self.fast_until = self.data.time + self.slow["period"]
-        return not self.teleop.slow or (self.fast and self.data.time < self.fast_until)
+        mode = self.teleop.mode
+        if mode == "slow" and share > 1.001:
+            mode = "normal"
+        if STRICTNESS.index(mode) <= STRICTNESS.index(self.limits):
+            self.limits_until = self.data.time + self.slow["period"]
+        return mode if self.data.time >= self.limits_until or mode == self.limits or (
+            STRICTNESS.index(mode) < STRICTNESS.index(self.limits)) else self.limits
+
+    def over_budget(self):
+        """Whether a joint broke the peak limit, or in terrain mode the time limit."""
+        if self.limits == "terrain":
+            return self.longest * self.model.opt.timestep > TERRAIN_MAX_OVER_BUDGET
+        return self.peak.max() > (TROT_MAX_PEAK if self.limits == "normal" else self.budget)
 
     def speed(self):
         """Measured speed (m/s) and yaw rate (rad/s), averaged over SPEED_WINDOW."""
@@ -125,10 +142,11 @@ class Simulation:
         gait = self.teleop.gait
         speed, yaw_rate = self.speed()
         top = int(self.peak.argmax())
-        over = "  OVER BUDGET" if self.peak[top] > (TROT_MAX_PEAK if self.fast else self.budget) else ""
+        over = "  OVER BUDGET" if self.over_budget() else ""
         state = "fallen" if self.fell else "standing" if self.teleop.standing else "walking"
+        note = " (simulation only)" if self.teleop.mode == "terrain" else ""
         rows = [
-            ("State", f"{state}, {'rough' if self.teleop.rough else 'slow' if self.teleop.slow else 'normal'} gait"),
+            ("State", f"{state}, {self.teleop.mode} gait{note}"),
             ("Speed", f"{speed * 1000:.0f} mm/s, {math.degrees(yaw_rate):+.0f} deg/s"),
             ("Target", f"{math.hypot(*gait.command[:2]) * 1000:.0f} mm/s, "
                        f"{math.degrees(gait.command[2]):+.0f} deg/s"),

@@ -10,7 +10,8 @@ from acceptance import torque_ok
 from atter.gait import GaitError
 from atter.kinematics import LegKinematics
 from atter.trot import TrotGait
-from walk import TROT_MAX_OVER_BUDGET, TROT_MAX_PEAK, TROT_MAX_RMS, Result, load, walk
+from run_arena import cross
+from walk import TERRAIN_MAX_OVER_BUDGET, TERRAIN_MAX_RMS, TROT_MAX_OVER_BUDGET, TROT_MAX_PEAK, TROT_MAX_RMS, GAITS, Result, load, walk
 
 CONFIG = yaml.safe_load((Path(__file__).resolve().parents[1] / "robots" / "v1" / "config.yaml").read_text())
 TROT = CONFIG["trot_gait"]
@@ -106,18 +107,21 @@ SUDDEN = {
 }
 
 
-@pytest.mark.parametrize("mode", ["trot", "slow"])
+@pytest.mark.parametrize("mode", ["trot", "slow", "terrain"])
 @pytest.mark.parametrize("name", SUDDEN)
 def test_sudden_moves_keep_the_torque_criterion(name, mode):
     config, model = load()
-    g = config["slow_gait" if mode == "slow" else "trot_gait"]
+    g = config[GAITS[mode]]
     commands = np.array(SUDDEN[name]) * [g["speed"], g["speed"], g["turn_rate"]]
     result = walk(config, model, lambda t: commands[int(t / 1.13) % 2], 9, mode)
-    assert not result.fell and result.tilt < 5
+    assert not result.fell and result.tilt < (7 if mode == "terrain" else 5)
     if mode == "trot":
         assert result.torque.max() <= TROT_MAX_PEAK
         assert result.over_budget.max() <= TROT_MAX_OVER_BUDGET
         assert result.rms.max() < TROT_MAX_RMS
+    elif mode == "terrain":  # peaks may reach stall
+        assert result.over_budget.max() <= TERRAIN_MAX_OVER_BUDGET
+        assert result.rms.max() < TERRAIN_MAX_RMS
     else:
         assert result.torque.max() <= config["servo"]["stall_torque"] / 2
 
@@ -132,3 +136,54 @@ def test_only_the_normal_trot_accepts_torque_above_the_budget(peak, over, rms, t
     budget = CONFIG["servo"]["stall_torque"] / 2
     assert torque_ok("scene", "trot", result, budget) is trot_ok
     assert not torque_ok("scene", "slow", result, budget)
+
+
+@pytest.mark.parametrize("over, rms, terrain_ok", [(0.06, 0.079, True), (0.061, 0.07, False), (0.06, 0.08, False)])
+def test_terrain_mode_accepts_stall_only_for_a_moment(over, rms, terrain_ok):
+    stall = CONFIG["servo"]["stall_torque"]
+    values = (np.full((4, 3), value) for value in (stall, rms, over, 0.05))
+    result = Result(np.zeros(3), np.zeros(3), 0.0, *values, False)
+    assert torque_ok("scene", "terrain", result, stall / 2) is terrain_ok
+    assert not torque_ok("scene", "trot", result, stall / 2)
+
+
+def test_mode_changes_only_at_the_start_of_a_step():
+    gait = TrotGait(CONFIG, DT)
+    changes = 0
+    for _ in range(400):
+        gait.update(COMMANDS["forward"])
+        if gait.step_start:
+            down = gait._progress() % 1 == 0
+            assert down.all()
+            gait.set_terrain(not gait.terrain)
+            changes += 1
+        else:
+            with pytest.raises(RuntimeError, match="start of a step"):
+                gait.set_terrain(not gait.terrain)
+    assert changes > 5
+
+
+@pytest.mark.parametrize("name", COMMANDS)
+def test_changing_the_mode_neither_jumps_nor_slips(name):
+    gait = TrotGait(CONFIG, DT)
+    command = np.array(COMMANDS[name]) * 0.8
+    before = None
+    angles = [gait.angles]
+    for i in range(1000):
+        if gait.step_start and gait.terrain != (i // 150 % 2 == 1):
+            gait.set_terrain(not gait.terrain)
+        angles.append(gait.update(command).copy())
+        c, s = math.cos(gait.body[2]), math.sin(gait.body[2])
+        world = gait.feet[:, :2] @ np.array([[c, s], [-s, c]]) + gait.body[:2]
+        still = gait._progress() >= 1
+        if before is not None:
+            both = still & before[1]
+            np.testing.assert_allclose(world[both], before[0][both], atol=1e-6)
+        before = world, still
+    assert np.abs(np.diff(angles, axis=0)).max() / DT < CONFIG["servo"]["no_load_speed"]
+
+
+@pytest.mark.parametrize("zone", ["bump_5mm", "blocks", "side_slope_10deg"])
+@pytest.mark.parametrize("attempt", range(3))
+def test_terrain_mode_crosses(zone, attempt):
+    assert cross(("v1", zone, "terrain", attempt))[0] == "crossed"

@@ -4,7 +4,8 @@ Usage: python scripts/acceptance.py [v1]
 
 Exits with 1 if a run misses its goal or a joint breaks the torque criterion:
   - other gaits on flat ground and slope: peak torque stays within half of stall;
-  - trot at normal speed, simulation only: higher limits, see TROT_* in walk.py;
+  - trot at normal speed and terrain mode, simulation only: higher limits, see
+    TROT_* and TERRAIN_* in walk.py;
   - bump: short peaks are accepted, see BUMP_* below.
 """
 import math
@@ -13,7 +14,8 @@ from concurrent.futures import ProcessPoolExecutor
 
 from atter.gait import GaitError
 from walk import (
-    GAITS, TROT_MAX_OVER_BUDGET, TROT_MAX_PEAK, TROT_MAX_RMS, command_for, load, report, walk
+    GAITS, TERRAIN_MAX_OVER_BUDGET, TERRAIN_MAX_RMS, TROT_MAX_OVER_BUDGET, TROT_MAX_PEAK, TROT_MAX_RMS,
+    command_for, load, report, walk,
 )
 
 # name: scene, gait, direction, duration (s), goal along the direction (m or rad)
@@ -22,7 +24,7 @@ from walk import (
 # first edge: 0.5 m up the slope, and 0.1 m clear of the bump.
 RUNS = {
     f"{gait} {name}": ("scene", gait, direction, duration, goal)
-    for gait, travel_time, turn_time in (("trot", 19, 10), ("slow", 28, 14), ("crawl", 106, 36))
+    for gait, travel_time, turn_time in (("trot", 19, 10), ("slow", 28, 14), ("terrain", 25, 12), ("crawl", 106, 36))
     for name, direction, duration, goal in (  # feet slip a little, so turns take longer than planned
         ("forward 2 m", "forward", travel_time, 2.0),
         ("backward 2 m", "backward", travel_time, 2.0),
@@ -48,6 +50,10 @@ def torque_ok(scene, gait, result, budget):
             result.torque.max() <= TROT_MAX_PEAK
             and result.over_budget.max() <= TROT_MAX_OVER_BUDGET
             and result.rms.max() < TROT_MAX_RMS
+        )
+    if gait == "terrain":  # peaks may reach stall
+        return bool(
+            result.over_budget.max() <= TERRAIN_MAX_OVER_BUDGET and result.rms.max() < TERRAIN_MAX_RMS
         )
     if scene == "bump":
         return bool(
@@ -81,8 +87,9 @@ def main(version="v1"):
                 print(f"\n{name}: {result}")
                 summary.append((name, False, False))
                 continue
-            report(name, result, TROT_MAX_PEAK if gait == "trot" else budget)
-            if scene == "bump" or gait == "trot":
+            limits = {"trot": TROT_MAX_PEAK, "terrain": 2 * budget}
+            report(name, result, limits.get(gait, budget))
+            if scene == "bump" or gait in limits:
                 print(f"  worst joint: {result.over_budget.max():.3f} s in a row over budget, "
                       f"{result.at_stall.max():.3f} s at stall, RMS {result.rms.max():.3f} N m")
             progress = result.moved @ command_for(direction, 1, 1)

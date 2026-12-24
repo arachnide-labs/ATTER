@@ -25,7 +25,7 @@ from atter.gait import GaitError
 from atter.teleop import command_from_keys
 from walk import GAITS, load, walk
 
-MODES = {"trot": "normal", "slow": "slow", "rough": "rough (Shift)"}
+MODES = {"trot": "normal", "slow": "slow", "terrain": "terrain (G)", "rough": "rough (Shift)"}
 TRIES = 3
 CLEARANCE = 0.20  # m, body centre to the edge of the zone at the start and at the end
 STEER_AT = math.radians(6)  # heading error at which the driver starts to steer
@@ -51,7 +51,7 @@ def cross(job):
         g = {**config["gait"], **config["rough_gait"]}
         stride = speed * 4 * (g["shift_time"] + g["swing_time"])
     else:
-        stride = speed * config["trot_gait"]["period"]
+        stride = speed * config["terrain_gait" if mode == "terrain" else "trot_gait"]["period"]
     start = first - CLEARANCE - stride * attempt / TRIES
     goal = last + CLEARANCE
 
@@ -59,7 +59,7 @@ def cross(job):
         return data.qpos[0] >= goal or abs(data.qpos[1] - y) > half_width
 
     end = {}
-    held = {"trot": {"W"}, "slow": {"W"}, "rough": {"W", "SHIFT"}}[mode]
+    held = {"W", "SHIFT"} if mode == "rough" else {"W"}
     steering = set()
 
     def watch(data):
@@ -73,7 +73,7 @@ def cross(job):
         return done(data)
 
     def command(_):
-        return command_from_keys(held | steering, config, slow=mode == "slow")[0]
+        return command_from_keys(held | steering, config, mode if mode in ("slow", "terrain") else "normal")[0]
 
     try:
         result = walk(config, model, command, PATIENCE * (goal - start) / speed, mode,

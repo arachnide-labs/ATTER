@@ -76,11 +76,22 @@ trot_gait:                  # diagonal pairs, main gait; SIMULATION ONLY at this
   period: 0.70              # s, one step of all legs
   swing_share: 0.5          # of the period, at most 0.5 so that two feet stay down
   lift_height: 0.006        # peak, at mid-swing; higher steps rock the body more
+  lift_top: 0.0             # 0 to 1, how long the foot stays near the peak
   acceleration: 0.10        # m/s2
   smoothing: 0.10           # s, rounds the start and the end of a speed change
   stance_inset: 0.008       # footholds this much closer to the body than standing
   body_raise: 0.004         # m, body this much higher than standing; keeps the knees off their limit
   center_time: 0.30         # s, body moves over the feet before the first step
+
+# SIMULATION ONLY until the real servos are tested: torque reaches stall for moments.
+terrain_gait:               # replaces trot_gait values: quick high steps for small obstacles
+  speed: 0.10               # m/s
+  turn_rate: 0.75           # rad/s
+  period: 0.45
+  swing_share: 0.45
+  lift_height: 0.016
+  lift_top: 0.25
+  body_raise: 0.012
 
 slow_gait:                  # replaces trot_gait values, stays within half of stall on flat ground
   speed: 0.08               # m/s

@@ -17,21 +17,18 @@ from atter.kinematics import JOINTS, KinematicsError, LegKinematics
 
 CHECK_TIME = 0.02  # s between changes of speed
 CHECK_POINTS = 8  # samples of a swing that go through the check
+LIFT_STEPS = 3  # steps to reach a higher foot lift while walking; at once overloads the servos
+CLIMB_SPEED = 0.03  # m/s, of the body to a new height while walking
 LIMIT_MARGIN = math.radians(1)  # the check keeps this far from the joint limits
 
 
 class TrotGait:
-    def __init__(self, config, dt, angles=None):
+    def __init__(self, config, dt, angles=None, terrain=False):
         """config is the parsed config.yaml, dt the time between samples in seconds.
-        angles are the present joint targets; the default is the standing pose."""
-        g = config["trot_gait"]
+        angles are the present joint targets; the default is the standing pose.
+        terrain selects the high steps for small obstacles."""
+        self.config = config
         self.dt = dt
-        self.period = 2 * max(1, round(g["period"] / 2 / dt))  # samples
-        self.swing = max(2, round(g["swing_share"] * self.period))
-        if self.swing > self.period // 2:
-            raise ValueError("trot swing_share must not exceed 0.5")
-        self.stance_time = (self.period - self.swing) * dt
-        self.lift_height = g["lift_height"]
         self.speed_limit = config["servo"]["no_load_speed"]
         self.names = list(config["legs"])
         self.legs = [LegKinematics(config, name) for name in self.names]
@@ -39,31 +36,74 @@ class TrotGait:
         for leg in self.checkers:
             leg.lower = leg.lower + LIMIT_MARGIN
             leg.upper = leg.upper - LIMIT_MARGIN
-        # Legs are listed around the body, so every second one is on a diagonal.
-        self.offsets = np.array([0, self.period // 2] * (len(self.legs) // 2))
+        self.sample = 0  # position in the period
+        self.standing = True
+        self._use(terrain)
 
         stand = np.radians([config["joints"][joint]["stand"] for joint in JOINTS])
-        self.footholds = np.array([leg.forward(stand) for leg in self.legs])
-        radius = np.linalg.norm(self.footholds[0, :2])
-        self.footholds[:, :2] *= 1 - g["stance_inset"] / radius
-        self.footholds[:, 2] -= g["body_raise"]
         self.angles = np.tile(stand, len(self.legs)) if angles is None else np.array(angles)
         # Foot positions in the body frame, without the lift of the swing.
         self.feet = np.array([
             leg.forward(q) for leg, q in zip(self.legs, self.angles.reshape(-1, len(JOINTS)))
         ])
-        change = g["acceleration"] * CHECK_TIME
-        self.max_change = np.array([change, change, change / radius])
         self.check_samples = max(1, round(CHECK_TIME / dt))
-        self.center_samples = max(1, round(g["center_time"] / dt))
-        self.smoothing = min(1.0, CHECK_TIME / g["smoothing"]) if g["smoothing"] else 1.0
         self.ramp = np.zeros(3)  # speed at the acceleration limit, before smoothing
         self.command = np.zeros(3)  # speed reached so far
         self.body = np.zeros(3)  # path walked so far: x, y, yaw
-        self.sample = 0  # position in the period
         self.ticks = 0
-        self.standing = True
         self.centering = []
+
+    def _use(self, terrain):
+        """Take the step shape from the config, at the same half of the period."""
+        g = {**self.config["trot_gait"], **(self.config["terrain_gait"] if terrain else {})}
+        second_half = self.sample > 0
+        self.terrain = terrain
+        self.period = 2 * max(1, round(g["period"] / 2 / self.dt))  # samples
+        self.swing = max(2, round(g["swing_share"] * self.period))
+        if self.swing > self.period // 2:
+            raise ValueError("trot swing_share must not exceed 0.5")
+        self.sample = self.period // 2 if second_half else 0
+        self.stance_time = (self.period - self.swing) * self.dt
+        # Legs are listed around the body, so every second one is on a diagonal.
+        self.offsets = np.array([0, self.period // 2] * (len(self.legs) // 2))
+        self.lift_height = g["lift_height"]
+        self.lift = self.lift_height if self.standing else min(self.lift, self.lift_height)  # now
+        self.lift_change = (self.lift_height - self.lift) / LIFT_STEPS
+        self.lift_top = g["lift_top"]
+
+        stand = np.radians([self.config["joints"][joint]["stand"] for joint in JOINTS])
+        footholds = np.array([leg.forward(stand) for leg in self.legs])
+        radius = np.linalg.norm(footholds[0, :2])
+        footholds[:, :2] *= 1 - g["stance_inset"] / radius
+        self.level = footholds[0, 2] - g["body_raise"]  # height of the feet, body frame
+        # While walking the body moves to its new height step by step.
+        footholds[:, 2] = self.level if self.standing else self.footholds[:, 2]
+        self.footholds = footholds
+        self.center_samples = max(1, round(g["center_time"] / self.dt))
+        change = g["acceleration"] * CHECK_TIME
+        self.max_change = np.array([change, change, change / radius])
+        self.smoothing = min(1.0, CHECK_TIME / g["smoothing"]) if g["smoothing"] else 1.0
+
+    @property
+    def step_start(self):
+        """Whether the next sample begins a step, with all feet on the ground."""
+        return self.standing or (not len(self.centering) and self.sample % (self.period // 2) == 0)
+
+    def set_terrain(self, terrain):
+        """Change the step shape. Only allowed at the start of a step. Raises GaitError
+        and keeps the present shape if the new one is out of reach."""
+        if not self.step_start:
+            raise RuntimeError("the trot can only change at the start of a step")
+        if terrain == self.terrain:
+            return
+        before = self.__dict__.copy()
+        self._use(terrain)
+        if not self.standing:
+            try:
+                self._check(self.command)
+            except KinematicsError as error:
+                self.__dict__.update(before)
+                raise GaitError(f"mode rejected: {error}") from error
 
     def update(self, command, up=None):
         """Return the joint targets for the next sample.
@@ -87,13 +127,16 @@ class TrotGait:
         if self.ticks % self.check_samples == 0:
             self._change_speed(command)
         self.ticks += 1
+        if self.step_start:
+            self.lift = min(self.lift + self.lift_change, self.lift_height)
         self.feet = self._move_feet()
+        self._climb()
         self.body = compose(self.body, twist_motion(self.command, self.dt))
         self.sample = (self.sample + 1) % self.period
         targets = self.feet.copy()
-        targets[:, 2] += self._lift(self._progress())
+        targets[:, 2] += self._lift(self._progress(), self.lift)
         if self._all_feet_down() and not command.any() and not self.command.any():
-            self.standing = np.abs(self.feet - self.footholds).max() < 1e-6
+            self.standing = np.abs(self.feet - self.footholds).max() < 1e-6 and not self._height_left()
         return self._solve(targets)
 
     def _progress(self):
@@ -103,8 +146,21 @@ class TrotGait:
     def _all_feet_down(self):
         return bool((self._progress() % 1 == 0).all())
 
-    def _lift(self, progress):
-        return self.lift_height * np.sin(math.pi * progress) ** 2
+    def _lift(self, progress, height):
+        rise = np.sin(math.pi * progress) ** 2
+        return height * rise * (1 + self.lift_top * (1 - rise))
+
+    def _height_left(self):
+        """How far the feet still have to move, in the body frame, to the new body height."""
+        left = self.level - self.footholds[0, 2]
+        return left if abs(left) > 1e-9 else 0.0
+
+    def _climb(self):
+        """Move the body towards its height after a change of shape."""
+        step = CLIMB_SPEED * self.dt
+        change = np.clip(self._height_left(), -step, step)
+        self.feet[:, 2] += change
+        self.footholds[:, 2] += change
 
     def _landing(self, velocity):
         """Where feet land, so that they pass their foothold halfway through stance."""
@@ -162,23 +218,30 @@ class TrotGait:
         self.ramp, self.command = ramp, speed
 
     def _check(self, velocity):
-        """Raise KinematicsError if walking on at this velocity breaks a limit."""
+        """Raise KinematicsError if walking on at this velocity breaks a limit, at the
+        present body height or at the one it is moving to."""
+        for shift in {0.0, self._height_left()}:
+            self._check_at(velocity, np.array([0, 0, shift]))
+
+    def _check_at(self, velocity, shift):
         landing = self._landing(velocity)
         progress = self._progress()
         flying = progress < 1
         position = (self.sample + self.offsets) % self.period
         left = np.where(flying, 0, (self.period - position) * self.dt)
         # This step: from here, or from where the foot will lift off, to the landing.
-        self._check_swings(self._carry(self.feet, velocity, left), landing, np.where(flying, progress, 0))
+        start = self._carry(self.feet, velocity, left)
+        self._check_swings(start + shift, landing + shift, np.where(flying, progress, 0))
         # Every later step.
-        self._check_swings(self._carry(landing, velocity, self.stance_time), landing, np.zeros(len(landing)))
+        start = self._carry(landing, velocity, self.stance_time)
+        self._check_swings(start + shift, landing + shift, np.zeros(len(landing)))
 
     def _check_swings(self, start, landing, progress):
         for leg, a, b, first in zip(self.checkers, start, landing, progress):
             s = np.linspace(first, 1, CHECK_POINTS)
             gap = 1 - ease(first)
             path = b + ((1 - ease(s)) / gap)[:, None] * (a - b) if gap > 0 else np.tile(b, (len(s), 1))
-            path[:, 2] += self._lift(s)
+            path[:, 2] += self._lift(s, self.lift_height)
             angles = np.array([leg.inverse(point) for point in path])
             duration = (s[1] - s[0]) * self.swing * self.dt
             if duration > self.dt:

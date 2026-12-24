@@ -6,6 +6,7 @@ import pytest
 import yaml
 
 from atter.gait import GaitError
+from atter.trot import TrotGait
 from atter.teleop import MOVES, Teleop, command_from_keys
 from teleop import Simulation
 from walk import load
@@ -152,7 +153,7 @@ def test_random_keys_never_make_the_joints_jump(seed):
     teleop = Teleop(CONFIG, DT)
     angles = [teleop.gait.angles.copy()]
     for _ in range(30):
-        for key in random.choice([*MOVES, "SHIFT", "SPACE", "T"], 2, replace=False):
+        for key in random.choice([*MOVES, "SHIFT", "SPACE", "T", "G"], 2, replace=False):
             (teleop.release if key in teleop.keys else teleop.press)(str(key))
         angles.extend(run(teleop, random.uniform(0.1, 2)))
     speed = np.abs(np.diff(angles, axis=0)).max() / DT
@@ -179,6 +180,57 @@ def test_slow_mode_switches_while_walking_and_survives_a_reset():
     assert not teleop.slow and teleop.gait.command[0] == pytest.approx(SPEED)
 
 
+def test_terrain_mode_switches_at_a_step_start_while_walking(monkeypatch):
+    teleop = Teleop(CONFIG, DT)
+    starts = []
+    change = TrotGait.set_terrain
+    monkeypatch.setattr(
+        TrotGait, "set_terrain", lambda gait, on: (starts.append(gait.step_start), change(gait, on))
+    )
+    teleop.press("W")
+    run(teleop, 3)
+    for terrain in (True, False, True):
+        teleop.press("G")
+        for _ in range(round(1.5 / DT)):
+            teleop.update(LEVEL)
+            assert not teleop.standing
+        assert teleop.gait.terrain == terrain and teleop.message == ""
+        assert teleop.mode == ("terrain" if terrain else "normal")
+        speed = CONFIG["terrain_gait"]["speed"] if terrain else SPEED
+        assert teleop.gait.command[0] == pytest.approx(speed)
+    assert starts == [True, True, True]
+    teleop.press("T")  # leaves the terrain mode
+    run(teleop, 2)
+    assert teleop.mode == "slow"
+    teleop.press("G")
+    teleop.reset()
+    assert teleop.mode == "terrain"  # the choice survives a reset
+    teleop.release_all()
+    teleop.press("SHIFT")
+    teleop.press("W")
+    run(teleop, 5)
+    assert teleop.mode == "rough" and teleop.message == ""
+    teleop.release("SHIFT")
+    run(teleop, 5)
+    assert teleop.mode == "terrain" and teleop.message == ""
+
+
+@pytest.mark.parametrize("key, delay", [("G", 0), ("G", 0.13), ("G", 0.27), ("TG", 0.1)])
+def test_switching_to_terrain_and_back_keeps_the_torque_limits(key, delay):
+    simulation = Simulation(*load())
+    steps = round(1 / simulation.model.opt.timestep)
+    simulation.teleop.press("W")
+    for name in key[:-1]:
+        simulation.teleop.press(name)
+    for wait in (2 + delay, 3, 3):
+        for _ in range(round(wait * steps)):
+            simulation.step()
+            assert not simulation.over_budget()
+        simulation.teleop.press("G")
+    assert not simulation.fell and simulation.max_tilt < 8
+    assert dict(simulation.status())["State"].startswith("walking")
+
+
 @pytest.mark.parametrize("scene", ["scene", "slope", "bump"])
 def test_the_modes_are_the_same_in_every_scene(scene):
     simulation = Simulation(*load("v1", scene))
@@ -188,7 +240,7 @@ def test_the_modes_are_the_same_in_every_scene(scene):
 
 
 def test_the_rough_gait_ignores_slow_mode():
-    command, rough = command_from_keys({"W", "SHIFT"}, CONFIG, slow=True)
+    command, rough = command_from_keys({"W", "SHIFT"}, CONFIG, "slow")
     np.testing.assert_allclose(command, [CONFIG["rough_gait"]["speed"], 0, 0])
     assert rough
 
@@ -200,7 +252,7 @@ def test_every_combination_walks_in_slow_mode(keys):
         teleop.press(key)
     run(teleop, 6)
     assert teleop.message == ""
-    np.testing.assert_allclose(teleop.gait.command, command_from_keys(set(keys), CONFIG, True)[0], atol=1e-12)
+    np.testing.assert_allclose(teleop.gait.command, command_from_keys(set(keys), CONFIG, "slow")[0], atol=1e-12)
 
 
 def test_losing_focus_releases_every_key():
@@ -262,5 +314,5 @@ def test_slowing_down_to_slow_mode_is_not_reported_as_over_budget(delay):
     for _ in range(4 * steps):
         simulation.step()
         assert "OVER" not in dict(simulation.status())["Torque peak"]
-    assert not simulation.fast and simulation.message() == ""
+    assert simulation.limits == "slow" and simulation.message() == ""
     assert simulation.peak.max() <= simulation.budget
