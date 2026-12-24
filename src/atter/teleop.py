@@ -19,18 +19,18 @@ MOVES = {
 }
 ROUGH = "SHIFT"
 STOP = "SPACE"
-SLOW = "T"  # switches between the sport trot and the slow trot
+SLOW = "T"  # switches the slow mode on and off
 
 
-def command_from_keys(keys, config, sport=False):
+def command_from_keys(keys, config, slow=False):
     """Return the (vx, vy, yaw rate) command and the rough flag for the held keys.
 
     Opposite keys cancel. Combined keys share the speed, because travel in x, in y
-    and turning all add to the stride of the outermost leg. The rough gait has no
-    sport speed.
+    and turning all add to the stride of the outermost leg. The rough gait has
+    only one speed.
     """
     rough = ROUGH in keys
-    g = config["rough_gait" if rough else "sport_gait" if sport else "trot_gait"]
+    g = config["rough_gait" if rough else "slow_gait" if slow else "trot_gait"]
     direction = np.sum([MOVES[key] for key in keys if key in MOVES] or [(0, 0, 0)], axis=0)
     share = max(1, np.abs(direction).sum())
     return direction / share * [g["speed"], g["speed"], g["turn_rate"]], rough
@@ -43,16 +43,14 @@ class Teleop:
     still. STOP, or a speed the gait rejects, stops it with all feet down; it then
     ignores keys that are still held until they are released.
 
-    With flat=True, the caller's word that the ground is flat, the sport trot is the
-    default and SLOW switches to the slow trot and back. Sport exceeds the normal
-    torque limit and is for simulation only until the real servos are tested, so
-    without flat=True only the slow trot is used.
+    SLOW switches to a slower trot and back. The driver alone chooses the mode, on any
+    ground. The normal speed exceeds half of the stall torque and is for simulation
+    only until the real servos are tested.
     """
 
-    def __init__(self, config, dt, flat=False):
+    def __init__(self, config, dt):
         self.config = config
         self.dt = dt
-        self.flat = flat
         self.slow = False  # the driver's choice, kept by a reset
         self.keys = set()
         self.reset()
@@ -62,27 +60,19 @@ class Teleop:
         self.gait = TrotGait(self.config, self.dt)
         self.rough = False
         self.message = ""  # why the gait rejected a step
-        self.notice = ""
         self.standing = True
         self.stopping = False  # the crawl has to stop after the present step
         self.blocked = bool(self._moves())
         self.idle_steps = 0
-
-    @property
-    def sport(self):
-        return self.flat and not self.slow
 
     def press(self, key):
         self.keys.add(key)
         if key == STOP:
             self.stopping = self.blocked = True
         elif key == SLOW:
-            if self.flat:
-                self.slow = not self.slow
-            else:
-                self.notice = "Only the slow trot here: sport is for flat ground only."
+            self.slow = not self.slow
         elif key in MOVES and not self.blocked:
-            self.message = self.notice = ""
+            self.message = ""
 
     def release(self, key):
         self.keys.discard(key)
@@ -96,7 +86,7 @@ class Teleop:
 
     def update(self, up):
         """Return the joint targets for the next sample; up comes from the IMU."""
-        command, rough = command_from_keys(set() if self.blocked else self.keys, self.config, self.sport)
+        command, rough = command_from_keys(set() if self.blocked else self.keys, self.config, self.slow)
         if command.any() and rough != self.rough:
             command = self._change_gait(rough, command)
         return self._crawl(command, up) if self.rough else self._trot(command)

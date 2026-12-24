@@ -5,7 +5,7 @@ Usage: python scripts/teleop.py [--scene scene|slope|bump] [--version v1]
   W / S      forward / backward       Space   stop
   A / D      left / right             R       reset
   Q / E      turn left / right        Shift   hold for the rough gait
-  T          slow mode on / off; the default on flat ground is sport, simulation only
+  T          slow mode on / off
   Mouse drag turns the camera, the wheel zooms, Esc closes the window.
 """
 import argparse
@@ -19,7 +19,7 @@ import numpy as np
 
 from atter.kinematics import JOINTS
 from atter.teleop import Teleop
-from walk import FALL_TILT, SPORT_MAX_PEAK, SETTLE_TIME, imu_up, load
+from walk import FALL_TILT, SETTLE_TIME, TROT_MAX_PEAK, imu_up, load
 
 KEYS = {
     **{getattr(glfw, f"KEY_{name}"): name for name in "WASDQET"},
@@ -38,11 +38,11 @@ HELP = "W/S\nA/D\nQ/E\nShift\nT\nSpace\nR\nMouse", (
 class Simulation:
     """The robot in MuJoCo, driven by a Teleop. Knows nothing about the window."""
 
-    def __init__(self, config, model, flat=True):
+    def __init__(self, config, model):
         self.model = model
         self.data = mujoco.MjData(model)
-        self.teleop = Teleop(config, model.opt.timestep, flat)
-        self.slow = config["trot_gait"]
+        self.teleop = Teleop(config, model.opt.timestep)
+        self.slow = {**config["trot_gait"], **config["slow_gait"]}
         self.budget = config["servo"]["stall_torque"] / 2
         self.names = [f"{leg}_{joint}" for leg in config["legs"] for joint in JOINTS]
         self.actuators = [model.actuator(name).id for name in self.names]
@@ -57,13 +57,13 @@ class Simulation:
         self.torque = np.zeros(len(self.names))
         self.peak = np.zeros(len(self.names))
         self.fell = False
-        self.sport = self.teleop.sport
+        self.fast = not self.teleop.slow
         self.fast_until = 0.0  # s, simulation time
         self.track = deque(maxlen=round(max(SPEED_WINDOW.values()) / self.model.opt.timestep))
 
     def step(self):
-        if self.sport_limits() != self.sport:
-            self.sport = not self.sport
+        if self.fast_limits() != self.fast:
+            self.fast = not self.fast
             self.peak[:] = 0  # the modes have different limits
         if not self.fell:
             self.data.ctrl[self.actuators] = self.teleop.update(imu_up(self.data))
@@ -76,16 +76,16 @@ class Simulation:
         self.peak = np.maximum(self.peak, self.torque)
         self.track.append((*self.data.qpos[:2], math.atan2(rotation[1, 0], rotation[0, 0])))
 
-    def sport_limits(self):
-        """Whether the sport torque limits apply: also while slowing down from sport,
+    def fast_limits(self):
+        """Whether the torque limits of the normal speed apply: also while slowing down
         and for one more round of steps, until all feet have left the long stride."""
         if self.teleop.rough:
             return False
         vx, vy, rate = self.teleop.gait.command
         share = math.hypot(vx, vy) / self.slow["speed"] + abs(rate) / self.slow["turn_rate"]
-        if self.teleop.sport or share > 1.001:
+        if not self.teleop.slow or share > 1.001:
             self.fast_until = self.data.time + self.slow["period"]
-        return self.teleop.sport or (self.sport and self.data.time < self.fast_until)
+        return not self.teleop.slow or (self.fast and self.data.time < self.fast_until)
 
     def speed(self):
         """Measured speed (m/s) and yaw rate (rad/s), averaged over SPEED_WINDOW."""
@@ -105,19 +105,19 @@ class Simulation:
             # One line per part and per joint, so that it fits beside the status.
             reason = self.teleop.message.replace("rejected: ", "rejected\n").replace("], ", "]\n")
             return f"Stopped: {reason}\nRelease the keys to go on, or press R."
-        if self.teleop.sport and not self.teleop.rough:
-            return "SPORT MODE: simulation only, real servos not tested"
-        return self.teleop.notice
+        if not self.teleop.slow and not self.teleop.rough:
+            return "Simulation only: this speed is not tested on real servos"
+        return ""
 
     def status(self):
         """Labels and values for the screen."""
         gait = self.teleop.gait
         speed, yaw_rate = self.speed()
         top = int(self.peak.argmax())
-        over = "  OVER BUDGET" if self.peak[top] > (SPORT_MAX_PEAK if self.sport else self.budget) else ""
+        over = "  OVER BUDGET" if self.peak[top] > (TROT_MAX_PEAK if self.fast else self.budget) else ""
         state = "fallen" if self.fell else "standing" if self.teleop.standing else "walking"
         return [
-            ("State", f"{state}, {'rough' if self.teleop.rough else 'sport' if self.teleop.sport else 'slow'} gait"),
+            ("State", f"{state}, {'rough' if self.teleop.rough else 'slow' if self.teleop.slow else 'normal'} gait"),
             ("Speed", f"{speed * 1000:.0f} mm/s, {math.degrees(yaw_rate):+.0f} deg/s"),
             ("Target", f"{math.hypot(*gait.command[:2]) * 1000:.0f} mm/s, "
                        f"{math.degrees(gait.command[2]):+.0f} deg/s"),
@@ -227,7 +227,7 @@ def main():
     parser.add_argument("--scene", default="scene", choices=["scene", "slope", "bump"])
     parser.add_argument("--version", default="v1")
     args = parser.parse_args()
-    window = Window(Simulation(*load(args.version, args.scene), flat=args.scene == "scene"))
+    window = Window(Simulation(*load(args.version, args.scene)))
     try:
         window.run()
     finally:

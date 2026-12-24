@@ -33,11 +33,11 @@ DIRECTIONS = {
     "turn-right": (0, 0, -1),
 }
 # Gait names and the config section with their default speed.
-GAITS = {"trot": "trot_gait", "crawl": "gait", "rough": "rough_gait", "sport": "sport_gait"}
-# Torque criterion of the sport gait, for every joint. In simulation only.
-SPORT_MAX_PEAK = 0.14  # N m
-SPORT_MAX_OVER_BUDGET = 0.05  # s without a break above half of stall
-SPORT_MAX_RMS = 0.07  # N m
+GAITS = {"trot": "trot_gait", "slow": "slow_gait", "crawl": "gait", "rough": "rough_gait"}
+# Torque criterion of the trot at normal speed, for every joint. In simulation only.
+TROT_MAX_PEAK = 0.14  # N m
+TROT_MAX_OVER_BUDGET = 0.05  # s without a break above half of stall
+TROT_MAX_RMS = 0.07  # N m
 SETTLE_TIME = 0.5  # s, stand still before the first step
 FALL_TILT = 30  # deg
 
@@ -81,7 +81,7 @@ def longest_run(flags):
 
 
 def make_gait(config, dt, mode):
-    if mode in ("trot", "sport"):  # they differ only in speed
+    if mode in ("trot", "slow"):  # they differ only in speed
         return TrotGait(config, dt)
     return CrawlGait(config, dt, rough=mode == "rough")
 
@@ -162,14 +162,11 @@ def main():
     parser.add_argument("--duration", type=float, default=20, help="s per direction (default %(default)s)")
     parser.add_argument("--headless", action="store_true", help="run without a viewer, faster than real time")
     parser.add_argument("--scene", default="scene", choices=["scene", "slope", "bump"])
-    parser.add_argument("--gait", default="trot", choices=GAITS, help="trot for flat ground, rough for slopes "
-                        "and bumps, crawl for slow careful walking, sport for flat ground in simulation only "
-                        "(default %(default)s)")
+    parser.add_argument("--gait", default="trot", choices=GAITS, help="trot, slow for a slower trot, rough for slopes "
+                        "and bumps, crawl for one leg at a time (default %(default)s)")
     parser.add_argument("--rough", dest="gait", action="store_const", const="rough", help="short for --gait rough")
     parser.add_argument("--version", default="v1")
     args = parser.parse_args()
-    if args.gait == "sport" and args.scene != "scene":
-        parser.error("the sport gait is for flat ground only")
 
     config, model = load(args.version, args.scene)
     defaults = config[GAITS[args.gait]]
@@ -177,9 +174,9 @@ def main():
     turn_rate = args.turn_rate if args.turn_rate is not None else defaults["turn_rate"]
     data = mujoco.MjData(model)
     limit = config["servo"]["stall_torque"] / 2
-    if args.gait == "sport":
-        limit = SPORT_MAX_PEAK
-        print("SPORT GAIT: simulation only, real servos not tested")
+    if args.gait == "trot":
+        limit = TROT_MAX_PEAK
+        print("Simulation only: this speed is not tested on real servos")
     names = list(DIRECTIONS) if args.direction == "all" else [args.direction]
     failed = False
     opened = contextlib.nullcontext() if args.headless else mujoco.viewer.launch_passive(model, data)

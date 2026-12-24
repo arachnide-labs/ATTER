@@ -77,11 +77,12 @@ def test_releasing_the_key_slows_down_and_stands_still():
     assert np.ptp(run(teleop, 1), axis=0).max() == 0
 
 
-@pytest.mark.parametrize("rough, longest", [(False, 2), (True, 1)])
-def test_space_stops_the_robot_until_keys_are_released(rough, longest):
+# The normal speed takes longer to stop from, because the deceleration is limited.
+@pytest.mark.parametrize("mode, longest", [("", 2.3), ("T", 2), ("SHIFT", 1)])
+def test_space_stops_the_robot_until_keys_are_released(mode, longest):
     teleop = Teleop(CONFIG, DT)
-    if rough:
-        teleop.press("SHIFT")
+    if mode:
+        teleop.press(mode)
     teleop.press("W")
     run(teleop, 6)
     teleop.press("SPACE")
@@ -148,7 +149,7 @@ def test_trot_speed_out_of_reach_stops_the_robot_and_shows_why(monkeypatch):
 @pytest.mark.parametrize("seed", range(8))
 def test_random_keys_never_make_the_joints_jump(seed):
     random = np.random.default_rng(seed)
-    teleop = Teleop(CONFIG, DT, flat=True)
+    teleop = Teleop(CONFIG, DT)
     angles = [teleop.gait.angles.copy()]
     for _ in range(30):
         for key in random.choice([*MOVES, "SHIFT", "SPACE", "T"], 2, replace=False):
@@ -158,43 +159,44 @@ def test_random_keys_never_make_the_joints_jump(seed):
     assert speed < CONFIG["servo"]["no_load_speed"]
 
 
-def test_sport_is_the_default_and_slow_mode_switches_while_walking():
-    fast = CONFIG["sport_gait"]["speed"]
-    teleop = Teleop(CONFIG, DT, flat=True)
+def test_slow_mode_switches_while_walking_and_survives_a_reset():
+    slow = CONFIG["slow_gait"]["speed"]
+    teleop = Teleop(CONFIG, DT)
     teleop.press("W")
     run(teleop, 3)
-    assert teleop.sport and teleop.gait.command[0] == pytest.approx(fast)
+    assert not teleop.slow and teleop.gait.command[0] == pytest.approx(SPEED)
     teleop.press("T")
     teleop.release("T")
     run(teleop, 3)
-    assert not teleop.sport and teleop.gait.command[0] == pytest.approx(SPEED)
+    assert teleop.slow and teleop.gait.command[0] == pytest.approx(slow)
     assert not teleop.standing and teleop.message == ""
     teleop.reset()
-    assert not teleop.sport  # the choice survives a reset
+    assert teleop.slow
     teleop.press("T")
     teleop.release("W")
     teleop.press("W")
     run(teleop, 3)
-    assert teleop.sport and teleop.gait.command[0] == pytest.approx(fast)
+    assert not teleop.slow and teleop.gait.command[0] == pytest.approx(SPEED)
 
 
-def test_only_the_slow_trot_is_used_unless_the_ground_is_flat():
-    teleop = Teleop(CONFIG, DT)
-    assert not teleop.sport
-    teleop.press("T")
-    assert not teleop.sport and "flat ground" in teleop.notice
+@pytest.mark.parametrize("scene", ["scene", "slope", "bump"])
+def test_the_modes_are_the_same_in_every_scene(scene):
+    simulation = Simulation(*load("v1", scene))
+    assert dict(simulation.status())["State"] == "standing, normal gait"
+    simulation.teleop.press("T")
+    assert dict(simulation.status())["State"] == "standing, slow gait"
 
 
-def test_shift_overrides_sport():
-    command, rough = command_from_keys({"W", "SHIFT"}, CONFIG, sport=True)
+def test_the_rough_gait_ignores_slow_mode():
+    command, rough = command_from_keys({"W", "SHIFT"}, CONFIG, slow=True)
     np.testing.assert_allclose(command, [CONFIG["rough_gait"]["speed"], 0, 0])
     assert rough
 
 
 @pytest.mark.parametrize("keys", [keys for keys in COMBINATIONS if "SHIFT" not in keys], ids="+".join)
-def test_every_combination_walks_in_sport_mode(keys):
-    teleop = Teleop(CONFIG, DT, flat=True)
-    for key in keys:
+def test_every_combination_walks_in_slow_mode(keys):
+    teleop = Teleop(CONFIG, DT)
+    for key in ("T", *keys):
         teleop.press(key)
     run(teleop, 6)
     assert teleop.message == ""
@@ -225,7 +227,7 @@ def test_simulated_robot_walks_while_the_key_is_held():
     simulation.teleop.press("W")
     for _ in range(6 * steps):
         simulation.step()
-    assert simulation.speed()[0] == pytest.approx(CONFIG["sport_gait"]["speed"], rel=0.2)
+    assert simulation.speed()[0] == pytest.approx(SPEED, rel=0.2)
     simulation.teleop.release("W")
     for _ in range(11 * steps):  # slow down, centre the feet, then fill the speed average
         simulation.step()
@@ -233,7 +235,7 @@ def test_simulated_robot_walks_while_the_key_is_held():
     assert simulation.speed()[0] < 0.001
     assert simulation.max_tilt < 5
     status = dict(simulation.status())
-    assert status["State"] == "standing, sport gait"
+    assert status["State"] == "standing, normal gait"
     assert {"Speed", "Tilt", "Torque now", "Torque peak"} <= status.keys()
     simulation.reset()
     assert simulation.peak.max() == 0 and abs(simulation.data.qpos[0]) < 0.001
@@ -249,16 +251,16 @@ def test_fallen_robot_reports_it_and_reset_recovers():
 
 
 @pytest.mark.parametrize("delay", [0, 0.2, 0.4, 0.6])
-def test_slowing_down_from_sport_is_not_reported_as_over_budget(delay):
+def test_slowing_down_to_slow_mode_is_not_reported_as_over_budget(delay):
     simulation = Simulation(*load())
     steps = round(1 / simulation.model.opt.timestep)
     simulation.teleop.press("W")
     for _ in range(round((2 + delay) * steps)):
         simulation.step()
-    assert "simulation only" in simulation.message()
+    assert "Simulation only" in simulation.message()
     simulation.teleop.press("T")
     for _ in range(4 * steps):
         simulation.step()
         assert "OVER" not in dict(simulation.status())["Torque peak"]
-    assert not simulation.sport and simulation.message() == ""
+    assert not simulation.fast and simulation.message() == ""
     assert simulation.peak.max() <= simulation.budget

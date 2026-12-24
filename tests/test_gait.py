@@ -230,7 +230,7 @@ def test_only_the_bump_accepts_short_torque_peaks(peak, over, stall, rms, bump_o
     result = Result(np.zeros(3), np.zeros(3), 0.0, *values, False)
     assert torque_ok("bump", "rough", result, TORQUE_BUDGET) is bump_ok
     assert not torque_ok("slope", "rough", result, TORQUE_BUDGET)
-    assert not torque_ok("scene", "trot", result, TORQUE_BUDGET)
+    assert not torque_ok("scene", "slow", result, TORQUE_BUDGET)
 
 
 @pytest.mark.parametrize("name", ["forward", "turn-left"])

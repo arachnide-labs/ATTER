@@ -10,7 +10,7 @@ from acceptance import torque_ok
 from atter.gait import GaitError
 from atter.kinematics import LegKinematics
 from atter.trot import TrotGait
-from walk import SPORT_MAX_OVER_BUDGET, SPORT_MAX_PEAK, SPORT_MAX_RMS, Result, load, walk
+from walk import TROT_MAX_OVER_BUDGET, TROT_MAX_PEAK, TROT_MAX_RMS, Result, load, walk
 
 CONFIG = yaml.safe_load((Path(__file__).resolve().parents[1] / "robots" / "v1" / "config.yaml").read_text())
 TROT = CONFIG["trot_gait"]
@@ -84,10 +84,10 @@ def test_speed_out_of_reach_is_rejected_and_the_gait_goes_on():
 
 
 @pytest.mark.parametrize("name", COMMANDS)
-def test_robot_trots_within_the_torque_budget(name):
+def test_robot_trots_slowly_within_the_torque_budget(name):
     config, model = load()
-    command = np.array(COMMANDS[name])
-    result = walk(config, model, command, 8, "trot")
+    command = np.array(COMMANDS[name]) * config["slow_gait"]["speed"] / V
+    result = walk(config, model, command, 8, "slow")
     assert not result.fell
     assert result.tilt < 5
     assert result.torque.max() <= config["servo"]["stall_torque"] / 2
@@ -106,29 +106,29 @@ SUDDEN = {
 }
 
 
-@pytest.mark.parametrize("mode", ["trot", "sport"])
+@pytest.mark.parametrize("mode", ["trot", "slow"])
 @pytest.mark.parametrize("name", SUDDEN)
 def test_sudden_moves_keep_the_torque_criterion(name, mode):
     config, model = load()
-    g = config["sport_gait" if mode == "sport" else "trot_gait"]
+    g = config["slow_gait" if mode == "slow" else "trot_gait"]
     commands = np.array(SUDDEN[name]) * [g["speed"], g["speed"], g["turn_rate"]]
     result = walk(config, model, lambda t: commands[int(t / 1.13) % 2], 9, mode)
     assert not result.fell and result.tilt < 5
-    if mode == "sport":
-        assert result.torque.max() <= SPORT_MAX_PEAK
-        assert result.over_budget.max() <= SPORT_MAX_OVER_BUDGET
-        assert result.rms.max() < SPORT_MAX_RMS
+    if mode == "trot":
+        assert result.torque.max() <= TROT_MAX_PEAK
+        assert result.over_budget.max() <= TROT_MAX_OVER_BUDGET
+        assert result.rms.max() < TROT_MAX_RMS
     else:
         assert result.torque.max() <= config["servo"]["stall_torque"] / 2
 
 
 @pytest.mark.parametrize(
-    "peak, over, rms, sport_ok",
+    "peak, over, rms, trot_ok",
     [(0.14, 0.05, 0.069, True), (0.141, 0.05, 0.06, False), (0.14, 0.051, 0.06, False), (0.14, 0.05, 0.07, False)],
 )
-def test_only_sport_accepts_torque_above_the_budget(peak, over, rms, sport_ok):
+def test_only_the_normal_trot_accepts_torque_above_the_budget(peak, over, rms, trot_ok):
     values = (np.full((4, 3), value) for value in (peak, rms, over, 0))
     result = Result(np.zeros(3), np.zeros(3), 0.0, *values, False)
     budget = CONFIG["servo"]["stall_torque"] / 2
-    assert torque_ok("scene", "sport", result, budget) is sport_ok
-    assert not torque_ok("scene", "trot", result, budget)
+    assert torque_ok("scene", "trot", result, budget) is trot_ok
+    assert not torque_ok("scene", "slow", result, budget)
