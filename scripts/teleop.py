@@ -105,8 +105,6 @@ class Simulation:
             # One line per part and per joint, so that it fits beside the status.
             reason = self.teleop.message.replace("rejected: ", "rejected\n").replace("], ", "]\n")
             return f"Stopped: {reason}\nRelease the keys to go on, or press R."
-        if not self.teleop.slow and not self.teleop.rough:
-            return "Simulation only: this speed is not tested on real servos"
         return ""
 
     def status(self):

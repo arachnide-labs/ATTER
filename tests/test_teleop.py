@@ -247,7 +247,7 @@ def test_fallen_robot_reports_it_and_reset_recovers():
     simulation.step()
     assert "fell" in simulation.message()
     simulation.reset()
-    assert "fell" not in simulation.message()
+    assert simulation.message() == ""
 
 
 @pytest.mark.parametrize("delay", [0, 0.2, 0.4, 0.6])
@@ -257,7 +257,7 @@ def test_slowing_down_to_slow_mode_is_not_reported_as_over_budget(delay):
     simulation.teleop.press("W")
     for _ in range(round((2 + delay) * steps)):
         simulation.step()
-    assert "Simulation only" in simulation.message()
+    assert simulation.message() == ""
     simulation.teleop.press("T")
     for _ in range(4 * steps):
         simulation.step()
