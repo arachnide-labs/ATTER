@@ -13,12 +13,13 @@ from atter.gait import GaitError
 from walk import GAITS, command_for, load, report, torque_ok, walk
 
 # name: scene, gait, direction, duration (s), goal along the direction (m or rad)
-# The speeds come from the config.
+# The speeds come from the config. The durations leave room for the feet that slide back:
+# with 50 Hz servo commands the crawl and the rough gait lose 7 to 10% of the planned way.
 # On the slope and the bump the goal puts all four feet well past the obstacle's
 # first edge: 0.5 m up the slope, and 0.1 m clear of the bump.
 RUNS = {
     f"{gait} {name}": ("scene", gait, direction, duration, goal)
-    for gait, travel_time, turn_time in (("trot", 19, 10), ("slow", 28, 14), ("terrain", 25, 12), ("crawl", 106, 36))
+    for gait, travel_time, turn_time in (("trot", 19, 10), ("slow", 28, 14), ("terrain", 25, 12), ("crawl", 118, 36))
     for name, direction, duration, goal in (  # feet slip a little, so turns take longer than planned
         ("forward 2 m", "forward", travel_time, 2.0),
         ("backward 2 m", "backward", travel_time, 2.0),
@@ -27,7 +28,7 @@ RUNS = {
         ("turn 360 deg", "turn-left", turn_time, math.tau),
     )
 }
-RUNS["slope 10 deg"] = ("slope", "rough", "forward", 80, 0.7)
+RUNS["slope 10 deg"] = ("slope", "rough", "forward", 88, 0.7)
 # Where the feet land relative to the bump decides how hard it is, so the bump is
 # moved in quarters of the 32 mm stride.
 BUMP_SHIFTS = (0, 0.008, 0.016, 0.024)
