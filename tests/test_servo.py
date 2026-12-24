@@ -73,20 +73,28 @@ def test_highest_average_finds_the_worst_window():
     np.testing.assert_allclose(highest_average(values, 4), [1.5, 1])
 
 
-@pytest.mark.parametrize("torque", [0.6, 1.0])
 @pytest.mark.parametrize(
-    "mode, rms, average, stall, ok",
+    "mode, torque, rms, average, stall, ok",
     [
-        ("trot", 0.40, 0.50, 0.05, True), ("trot", 0.41, 0.50, 0.05, False),
-        ("trot", 0.40, 0.51, 0.05, False), ("slow", 0.40, 0.51, 0.05, False),
-        ("terrain", 0.40, 0.70, 0.05, True), ("rough", 0.40, 0.71, 0.05, False),
-        ("rough", 0.40, 0.70, 0.05, True), ("rough", 0.40, 0.70, 0.052, False),
+        ("trot", 1.0, 0.40, 0.50, 0.05, True), ("trot", 1.0, 0.41, 0.50, 0.05, False),
+        ("trot", 1.0, 0.40, 0.51, 0.05, False), ("slow", 1.0, 0.40, 0.51, 0.05, False),
+        ("terrain", 1.0, 0.40, 0.70, 0.05, True), ("rough", 1.0, 0.40, 0.71, 0.05, False),
+        ("rough", 1.0, 0.40, 0.70, 0.05, True), ("rough", 1.0, 0.40, 0.70, 0.052, False),
+        # Weakened servos: the same limits for every mode.
+        ("trot", 0.8, 0.50, 0.80, 0.05, True), ("rough", 0.8, 0.50, 0.80, 0.05, True),
+        ("trot", 0.8, 0.51, 0.80, 0.05, False), ("rough", 0.8, 0.50, 0.81, 0.05, False),
+        ("terrain", 0.8, 0.50, 0.80, 0.052, False),
     ],
 )
-def test_torque_limits_are_shares_of_the_available_torque(mode, rms, average, stall, ok, torque):
+def test_torque_limits_are_shares_of_the_available_torque(mode, torque, rms, average, stall, ok):
     config, _ = load()
     available = torque * config["servo"]["stall_torque"]
     # The peak is at stall in every case: it is no criterion.
     values = (np.full((4, 3), v) for v in (available, rms * available, average * available, stall))
     result = Result(np.zeros(3), np.zeros(3), 0.0, *values, available, False)
     assert torque_ok(config, mode, result) is ok
+
+
+def test_weak_servo_limits_allow_no_more_rms_torque_than_full_servos():
+    limits = load()[0]["torque_limits"]
+    assert 0.8 * limits["weak_servo"]["rms"] <= limits["rms"] + 1e-9

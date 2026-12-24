@@ -309,6 +309,7 @@ Sudut dalam lutut = 90° - `J3_Knee`.
 | Aktuator | `position` |
 | `forcerange` | -0.216 s.d. 0.216 N·m |
 | Batas torsi (bagian dari stall) | RMS 40%; rata-rata 100 ms 50% (medan dan rough 70%); stall 0,05 s berturut-turut |
+| Batas torsi saat servo dilemahkan dalam uji | RMS 50%; rata-rata 100 ms 80%; stall 0,05 s berturut-turut |
 | Kecepatan maksimal tanpa beban | 13,1 rad/s |
 | Skala mesh dari mm | `0.001 0.001 0.001` |
 | Bentuk collision | Kapsul, box, dan bola |

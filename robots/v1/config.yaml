@@ -110,6 +110,9 @@ torque_limits:
   average_time: 0.1         # s, window of the moving average
   average: {trot: 0.50, slow: 0.50, crawl: 0.50, terrain: 0.70, rough: 0.70}
   stall_time: 0.05          # s in a row at the stall torque
+  # Used instead when a test weakens the servos. The missing torque is already a margin,
+  # so the full margin above would count it twice.
+  weak_servo: {rms: 0.50, average: 0.80}
 
 limits:
   max_inward_stride: 0.015  # a lifted foot exceeds the knee limit beyond this

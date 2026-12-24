@@ -8,12 +8,13 @@ The gaits, speeds and limits stay as they are; only the servos change:
           period late.
   kp      position gain in N m/rad. kv follows it, so that the damping ratio stays the
           same as with the gains in config.yaml.
-  torque  share of the stall torque in config.yaml. The limits are shares of what is left.
+  torque  share of the stall torque in config.yaml. The limits are shares of what is left,
+          and below 100% the weak_servo limits apply.
 
 A mode passes when, in all its runs, the robot does not fall, gets far enough and keeps
 the torque_limits of the config. It is reliable when it passes with every gain at 80 and
-100% torque; 60% is reported only. The peak is no criterion. An asterisk marks a row in which only kp decides
-between pass and fail.
+100% torque; 60% is reported only. The peak is no criterion. An asterisk marks a row in
+which only kp decides between pass and fail.
 """
 import argparse
 import csv

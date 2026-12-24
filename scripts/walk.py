@@ -177,13 +177,22 @@ def walk(config, model, command, duration, mode="crawl", viewer=None, data=None,
     return Result(gait.body.copy(), moved, tilt, *per_joint, available, tilt >= FALL_TILT)
 
 
+def load_limits(config, mode, available):
+    """Limits of the RMS and the moving average for a gait from GAITS, as shares of the
+    available torque (N m). Servos that a test has weakened have limits of their own."""
+    limits = config["torque_limits"]
+    if available < 0.999 * config["servo"]["stall_torque"]:
+        return limits["weak_servo"]["rms"], limits["weak_servo"]["average"]
+    return limits["rms"], limits["average"][mode]
+
+
 def torque_ok(config, mode, result):
     """Whether every joint keeps the torque_limits of the config for a gait from GAITS."""
-    limits = config["torque_limits"]
+    rms, average = load_limits(config, mode, result.available)
     return bool(
-        result.rms.max() <= limits["rms"] * result.available
-        and result.average.max() <= limits["average"][mode] * result.available
-        and result.stall_run.max() <= limits["stall_time"] + 1e-9
+        result.rms.max() <= rms * result.available
+        and result.average.max() <= average * result.available
+        and result.stall_run.max() <= config["torque_limits"]["stall_time"] + 1e-9
     )
 
 
@@ -205,14 +214,14 @@ def set_servos(model, config, kp, torque):
 def report(name, result, config, mode):
     x, y, yaw = result.moved * [1000, 1000, math.degrees(1)]
     px, py, pyaw = result.planned * [1000, 1000, math.degrees(1)]
-    limits = config["torque_limits"]
+    rms, average = load_limits(config, mode, result.available)
     print(f"\n{name}{': FELL' if result.fell else ''}")
     print(f"  moved     x {x:+.0f} mm, y {y:+.0f} mm, yaw {yaw:+.1f} deg")
     print(f"  planned   x {px:+.0f} mm, y {py:+.0f} mm, yaw {pyaw:+.1f} deg")
     print(f"  max tilt  {result.tilt:.2f} deg")
-    print(f"  load      RMS {result.rms.max() / result.available:.0%} (limit {limits['rms']:.0%}), "
-          f"average {result.average.max() / result.available:.0%} (limit {limits['average'][mode]:.0%}), "
-          f"at stall {result.stall_run.max():.3f} s in a row (limit {limits['stall_time']} s): "
+    print(f"  load      RMS {result.rms.max() / result.available:.0%} (limit {rms:.0%}), "
+          f"average {result.average.max() / result.available:.0%} (limit {average:.0%}), "
+          f"at stall {result.stall_run.max():.3f} s in a row (limit {config['torque_limits']['stall_time']} s): "
           f"{'pass' if torque_ok(config, mode, result) else 'FAIL'}")
     print(f"  peak torque in N m (stall {result.available:.3f})")
     for leg, row in enumerate(result.torque, start=1):
