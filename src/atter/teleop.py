@@ -19,7 +19,7 @@ MOVES = {
 }
 ROUGH = "SHIFT"
 STOP = "SPACE"
-SPORT = "T"  # switches the sport mode on and off
+SLOW = "T"  # switches between the sport trot and the slow trot
 
 
 def command_from_keys(keys, config, sport=False):
@@ -43,15 +43,17 @@ class Teleop:
     still. STOP, or a speed the gait rejects, stops it with all feet down; it then
     ignores keys that are still held until they are released.
 
-    SPORT switches to a faster trot that exceeds the normal torque limit. It is for
-    simulation only until the real servos are tested, and needs flat=True, the
-    caller's word that the ground is flat.
+    With flat=True, the caller's word that the ground is flat, the sport trot is the
+    default and SLOW switches to the slow trot and back. Sport exceeds the normal
+    torque limit and is for simulation only until the real servos are tested, so
+    without flat=True only the slow trot is used.
     """
 
     def __init__(self, config, dt, flat=False):
         self.config = config
         self.dt = dt
         self.flat = flat
+        self.slow = False  # the driver's choice, kept by a reset
         self.keys = set()
         self.reset()
 
@@ -59,7 +61,6 @@ class Teleop:
         """Start again from the standing pose. Held keys must be pressed again."""
         self.gait = TrotGait(self.config, self.dt)
         self.rough = False
-        self.sport = False
         self.message = ""  # why the gait rejected a step
         self.notice = ""
         self.standing = True
@@ -67,13 +68,19 @@ class Teleop:
         self.blocked = bool(self._moves())
         self.idle_steps = 0
 
+    @property
+    def sport(self):
+        return self.flat and not self.slow
+
     def press(self, key):
         self.keys.add(key)
         if key == STOP:
             self.stopping = self.blocked = True
-        elif key == SPORT:
-            self.sport = self.flat and not self.sport
-            self.notice = "" if self.flat else "Sport mode is for flat ground only."
+        elif key == SLOW:
+            if self.flat:
+                self.slow = not self.slow
+            else:
+                self.notice = "Only the slow trot here: sport is for flat ground only."
         elif key in MOVES and not self.blocked:
             self.message = self.notice = ""
 

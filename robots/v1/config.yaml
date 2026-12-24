@@ -70,7 +70,7 @@ rough_gait:                 # replaces gait values on slopes and over bumps, up 
   landing_tilt: 0.15
   travel_share: 0.5         # up, across, down
 
-trot_gait:                  # diagonal pairs, main gait on flat ground
+trot_gait:                  # diagonal pairs; the slow mode of teleop, within the normal torque limit
   speed: 0.08               # m/s
   turn_rate: 0.60           # rad/s
   period: 0.70              # s, one step of all legs
@@ -83,7 +83,7 @@ trot_gait:                  # diagonal pairs, main gait on flat ground
   center_time: 0.30         # s, body moves over the feet before the first step
 
 # SIMULATION ONLY until the real servos are tested: torque passes half of stall.
-sport_gait:                 # replaces trot_gait values, flat ground only, off by default
+sport_gait:                 # replaces trot_gait values, flat ground only, default in teleop
   speed: 0.12               # m/s, the maximum
   turn_rate: 0.90           # rad/s
 
