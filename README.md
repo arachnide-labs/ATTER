@@ -21,6 +21,8 @@ pip install -e ".[dev]"
 python scripts/view.py     # open the MuJoCo viewer
 python scripts/walk.py     # trot forward; --help lists directions and gaits
 python scripts/teleop.py   # drive with the keyboard; T for slow mode, hold Shift on slopes and bumps
+python scripts/teleop.py --scene arena  # bumps, hills, rough and slippery ground
+python scripts/run_arena.py             # try every arena zone in every mode
 pytest                     # check the model
 ```
 
@@ -33,7 +35,7 @@ tests/            model checks
 robots/v1/        config, CAD, MJCF and spec for version 1
 ```
 
-`robots/v1/config.yaml` is the source of truth for the simulated robot. After editing it, run `python scripts/build_mjcf.py`.
+`robots/v1/config.yaml` is the source of truth for the simulated robot. After editing it, run `python scripts/build_mjcf.py`. The arena comes from `python scripts/build_arena.py`.
 
 The full design specification is in [robots/v1/docs/spec.md](robots/v1/docs/spec.md) (in Indonesian).
 

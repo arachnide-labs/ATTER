@@ -1,6 +1,6 @@
 """Drive ATTER with the keyboard in its own window.
 
-Usage: python scripts/teleop.py [--scene scene|slope|bump] [--version v1]
+Usage: python scripts/teleop.py [--scene scene|slope|bump|arena] [--version v1]
 
   W / S      forward / backward       Space   stop
   A / D      left / right             R       reset
@@ -19,7 +19,7 @@ import numpy as np
 
 from atter.kinematics import JOINTS
 from atter.teleop import Teleop
-from walk import FALL_TILT, SETTLE_TIME, TROT_MAX_PEAK, imu_up, load
+from walk import FALL_TILT, SCENES, SETTLE_TIME, TROT_MAX_PEAK, imu_up, load
 
 KEYS = {
     **{getattr(glfw, f"KEY_{name}"): name for name in "WASDQET"},
@@ -28,6 +28,7 @@ KEYS = {
     glfw.KEY_SPACE: "SPACE",
 }
 MAX_CATCH_UP = 0.05  # s of simulation per frame; a slow computer runs in slow motion
+ZONE_MARGIN = 0.15  # m, about where the first foot enters a zone
 DRAG = 0.25  # deg of camera rotation per pixel
 SPEED_WINDOW = {False: 0.7, True: 3.2}  # s, one round of steps of the trot and the rough gait
 HELP = "W/S\nA/D\nQ/E\nShift\nT\nSpace\nR\nMouse", (
@@ -46,6 +47,11 @@ class Simulation:
         self.budget = config["servo"]["stall_torque"] / 2
         self.names = [f"{leg}_{joint}" for leg in config["legs"] for joint in JOINTS]
         self.actuators = [model.actuator(name).id for name in self.names]
+        # Zones of the arena: name, centre and half size.
+        self.zones = [
+            (site.name.removeprefix("zone_").replace("_", " "), site.pos[:2], site.size[:2])
+            for site in map(model.site, range(model.nsite)) if site.name.startswith("zone_")
+        ]
         self.reset()
 
     def reset(self):
@@ -107,6 +113,13 @@ class Simulation:
             return f"Stopped: {reason}\nRelease the keys to go on, or press R."
         return ""
 
+    def zone(self):
+        """Name of the arena zone under the body, for the screen only."""
+        for name, centre, half in self.zones:
+            if (np.abs(self.data.qpos[:2] - centre) <= half + ZONE_MARGIN).all():
+                return name
+        return "flat"
+
     def status(self):
         """Labels and values for the screen."""
         gait = self.teleop.gait
@@ -114,7 +127,7 @@ class Simulation:
         top = int(self.peak.argmax())
         over = "  OVER BUDGET" if self.peak[top] > (TROT_MAX_PEAK if self.fast else self.budget) else ""
         state = "fallen" if self.fell else "standing" if self.teleop.standing else "walking"
-        return [
+        rows = [
             ("State", f"{state}, {'rough' if self.teleop.rough else 'slow' if self.teleop.slow else 'normal'} gait"),
             ("Speed", f"{speed * 1000:.0f} mm/s, {math.degrees(yaw_rate):+.0f} deg/s"),
             ("Target", f"{math.hypot(*gait.command[:2]) * 1000:.0f} mm/s, "
@@ -123,6 +136,7 @@ class Simulation:
             ("Torque now", f"{self.torque.max():.3f} N m"),
             ("Torque peak", f"{self.peak[top]:.3f} N m, {self.names[top]}{over}"),
         ]
+        return rows + [("Zone", self.zone())] if self.zones else rows
 
 
 class Window:
@@ -222,7 +236,7 @@ class Window:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--scene", default="scene", choices=["scene", "slope", "bump"])
+    parser.add_argument("--scene", default="scene", choices=SCENES)
     parser.add_argument("--version", default="v1")
     args = parser.parse_args()
     window = Window(Simulation(*load(args.version, args.scene)))

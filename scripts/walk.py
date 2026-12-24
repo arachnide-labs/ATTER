@@ -32,6 +32,7 @@ DIRECTIONS = {
     "turn-left": (0, 0, 1),
     "turn-right": (0, 0, -1),
 }
+SCENES = ("scene", "slope", "bump", "arena")
 # Gait names and the config section with their default speed.
 GAITS = {"trot": "trot_gait", "slow": "slow_gait", "crawl": "gait", "rough": "rough_gait"}
 # Torque criterion of the trot at normal speed, for every joint. In simulation only.
@@ -86,16 +87,20 @@ def make_gait(config, dt, mode):
     return CrawlGait(config, dt, rough=mode == "rough")
 
 
-def walk(config, model, command, duration, mode="crawl", viewer=None, data=None, imu_noise=0.0):
+def walk(config, model, command, duration, mode="crawl", viewer=None, data=None, imu_noise=0.0,
+         start=(0.0, 0.0), done=None):
     """Follow a command for duration seconds with a gait from GAITS.
 
     command is (vx, vy, yaw rate) or a function of time that returns it.
 
     imu_noise is the standard deviation of the measured tilt in degrees, drawn
-    anew for every sample. Raises GaitError if the gait rejects a step.
+    anew for every sample. start is where the robot stands first, on flat ground.
+    done(data) ends the walk early when it returns True. Raises GaitError if the gait
+    rejects a step.
     """
     data = data or mujoco.MjData(model)
     mujoco.mj_resetDataKeyframe(model, data, model.key("stand").id)
+    data.qpos[:2] = start
     gait = make_gait(config, model.opt.timestep, mode)
     actuators = [model.actuator(f"{leg}_{joint}").id for leg in config["legs"] for joint in JOINTS]
     base = data.body("base")
@@ -122,13 +127,13 @@ def walk(config, model, command, duration, mode="crawl", viewer=None, data=None,
     noise = np.random.default_rng(0)
 
     running = all(advance(gait.angles) for _ in range(round(SETTLE_TIME / model.opt.timestep)))
-    start = np.array([*base.xpos[:2], yaw])
+    before = np.array([*base.xpos[:2], yaw])
     for sample in range(math.ceil(duration / model.opt.timestep)):
-        if not running:
+        if not running or (done and done(data)):
             break
         wanted = command(sample * model.opt.timestep) if callable(command) else command
         running = advance(gait.update(wanted, imu_up(data) + noise.normal(0, math.radians(imu_noise), 3)))
-    moved = np.array([*base.xpos[:2], yaw]) - start
+    moved = np.array([*base.xpos[:2], yaw]) - before
     efforts = np.array(efforts)
     stall = config["servo"]["stall_torque"]
     per_joint = [
@@ -161,7 +166,7 @@ def main():
     parser.add_argument("--turn-rate", type=float, help="rad/s (default from config.yaml)")
     parser.add_argument("--duration", type=float, default=20, help="s per direction (default %(default)s)")
     parser.add_argument("--headless", action="store_true", help="run without a viewer, faster than real time")
-    parser.add_argument("--scene", default="scene", choices=["scene", "slope", "bump"])
+    parser.add_argument("--scene", default="scene", choices=SCENES)
     parser.add_argument("--gait", default="trot", choices=GAITS, help="trot, slow for a slower trot, rough for slopes "
                         "and bumps, crawl for one leg at a time (default %(default)s)")
     parser.add_argument("--rough", dest="gait", action="store_const", const="rough", help="short for --gait rough")
