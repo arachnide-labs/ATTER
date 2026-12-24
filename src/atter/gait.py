@@ -67,15 +67,9 @@ class CrawlGait:
     def __init__(self, config, dt, rough=False):
         """config is the parsed config.yaml, dt the time between samples in seconds.
         rough selects the slower, higher steps for slopes and bumps."""
-        g = {**config["gait"], **(config["rough_gait"] if rough else {})}
+        g = config["gait"]
+        self.config = config
         self.dt = dt
-        self.shift_samples = max(1, round(g["shift_time"] / dt))
-        self.swing_samples = max(1, round(g["swing_time"] / dt))
-        self.step_time = (self.shift_samples + self.swing_samples) * dt
-        self.lift_height = g["lift_height"]
-        self.probe_depth = g["probe_depth"]
-        self.travel_share = g["travel_share"]
-        self.landing_signal = math.sin(math.radians(g["landing_tilt"]))
         self.support_margin = g["support_margin"]
         self.order = tuple(g["leg_order"])
         self.turn_order = {1: self.order, -1: self.order[::-1]}  # by sign of yaw rate
@@ -95,17 +89,55 @@ class CrawlGait:
         self.angles = np.tile(stand, len(self.legs))  # last target, legs in config order
         self.reference = np.zeros(3)  # x, y, yaw of the command, without the body shift
         self.body = np.zeros(3)  # planned x, y, yaw with the body shift
-        self.last_leg = self.order[-1]
+        self.last_leg = self.previous_leg = self.order[-1]
         self.command = np.zeros(3)  # speed reached so far
-        # Largest change per step; turning is limited by the same speed at the feet.
-        change = g["acceleration"] * self.step_time
-        self.max_change = np.array([change, change, change / self.foot_radius])
         self.targets = np.empty((0, len(self.angles)))
         self.sample = 0
         self.lean = None  # smoothed IMU lean
         self.smoothing = min(1.0, dt / g["lean_filter"])
         self.airborne = None  # lean while the foot is in the air
         self.landed = False
+        self.set_rough(rough)
+
+    def set_rough(self, rough):
+        """Choose the step shape. Only allowed between steps."""
+        if not self.step_done:
+            raise RuntimeError("the gait mode can only change between steps")
+        g = {**self.config["gait"], **(self.config["rough_gait"] if rough else {})}
+        self.rough = rough
+        self.shift_samples = max(1, round(g["shift_time"] / self.dt))
+        self.swing_samples = max(1, round(g["swing_time"] / self.dt))
+        self.step_time = (self.shift_samples + self.swing_samples) * self.dt
+        self.lift_height = g["lift_height"]
+        self.probe_depth = g["probe_depth"]
+        self.travel_share = g["travel_share"]
+        self.landing_signal = math.sin(math.radians(g["landing_tilt"]))
+        # Largest change per step; turning is limited by the same speed at the feet.
+        change = g["acceleration"] * self.step_time
+        self.max_change = np.array([change, change, change / self.foot_radius])
+
+    @property
+    def step_done(self):
+        return self.sample == len(self.targets)
+
+    def halt(self):
+        """Stop at once and hold the last targets. All feet must be on the ground:
+        between steps, or after a rejected swing."""
+        if not self.step_done:
+            if self.sample != self.shift_samples:
+                raise RuntimeError("cannot halt with a foot in the air")
+            self.last_leg = self.previous_leg  # this leg has not moved yet
+        self.targets = self.targets[:0]
+        self.sample = 0
+        self.command = np.zeros(3)
+
+    def observe(self, up):
+        """Smooth the IMU reading. Call this instead of update while standing still."""
+        lean = np.asarray(up, dtype=float)[:2]
+        if self.lean is not None:
+            lean = self.lean + self.smoothing * (lean - self.lean)
+        self.lean = lean
+        return lean
 
     def update(self, command, up):
         """Return the joint targets for the next sample.
@@ -113,11 +145,8 @@ class CrawlGait:
         up is the direction opposite to gravity in the body frame, from the IMU.
         The command is read at the start of each step.
         """
-        lean = np.asarray(up, dtype=float)[:2]
-        if self.lean is not None:
-            lean = self.lean + self.smoothing * (lean - self.lean)
-        self.lean = lean
-        if self.sample == len(self.targets):
+        lean = self.observe(up)
+        if self.step_done:
             self.targets = self.step(command, lean)
             self.sample = 0
             self.landed = False
@@ -146,9 +175,10 @@ class CrawlGait:
 
         # Turning moves the feet beside the lifted leg in opposite directions. The
         # configured order helps a counter-clockwise turn, the reverse a clockwise
-        # one. While travel dominates either works, so the order is kept.
+        # one. While travel dominates either works, so the order is kept. Changing it
+        # early in a turn, at small strides, avoids most steps out of reach.
         order = self.order
-        if abs(command[2]) * self.foot_radius > math.hypot(command[0], command[1]):
+        if abs(command[2]) * self.foot_radius > 0.7 * math.hypot(command[0], command[1]):
             order = self.turn_order[1 if command[2] > 0 else -1]
         name = order[(order.index(self.last_leg) + 1) % len(order)]
 
@@ -183,7 +213,8 @@ class CrawlGait:
 
         self.foothold, self.ground = foothold, swing[-1, 2] + self.probe_depth - goal[2]
         self.reference, self.body, self.angles = reference, body, targets[-1]
-        self.command, self.order, self.last_leg = command, order, name
+        self.command, self.order = command, order
+        self.previous_leg, self.last_leg = self.last_leg, name
         return targets
 
     def feet(self, lean=(0.0, 0.0)):

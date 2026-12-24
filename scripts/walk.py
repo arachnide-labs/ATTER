@@ -58,6 +58,12 @@ def command_for(direction, speed, turn_rate):
     return np.array(DIRECTIONS[direction]) * [speed, speed, turn_rate]
 
 
+def imu_up(data):
+    """Direction opposite to gravity in the body frame, from the IMU attitude."""
+    w, x, y, z = data.sensor("imu_quat").data
+    return np.array([2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)])
+
+
 def longest_run(flags):
     """Length of the longest unbroken run of True in each column."""
     longest = current = np.zeros(flags.shape[1], dtype=int)
@@ -100,19 +106,13 @@ def walk(config, model, command, duration, rough=False, viewer=None, data=None, 
 
     noise = np.random.default_rng(0)
 
-    def imu_up():
-        """Direction opposite to gravity in the body frame, from the IMU attitude."""
-        w, x, y, z = data.sensor("imu_quat").data
-        up = np.array([2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)])
-        return up + noise.normal(0, math.radians(imu_noise), 3)
-
     running = all(advance(gait.angles) for _ in range(round(SETTLE_TIME / model.opt.timestep)))
     start = np.array([*base.xpos[:2], yaw])
     samples = math.ceil(duration / gait.step_time) * (gait.shift_samples + gait.swing_samples)
     for _ in range(samples):
         if not running:
             break
-        running = advance(gait.update(command, imu_up()))
+        running = advance(gait.update(command, imu_up(data) + noise.normal(0, math.radians(imu_noise), 3)))
     moved = np.array([*base.xpos[:2], yaw]) - start
     efforts = np.array(efforts)
     stall = config["servo"]["stall_torque"]

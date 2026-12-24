@@ -1,0 +1,174 @@
+import itertools
+from pathlib import Path
+
+import numpy as np
+import pytest
+import yaml
+
+from atter.gait import GaitError
+from atter.teleop import MOVES, Teleop, command_from_keys
+from teleop import Simulation
+from walk import load
+
+ROBOT = Path(__file__).resolve().parents[1] / "robots" / "v1"
+CONFIG = yaml.safe_load((ROBOT / "config.yaml").read_text())
+SPEED, TURN = CONFIG["gait"]["speed"], CONFIG["gait"]["turn_rate"]
+LEVEL = np.array([0, 0, 1.0])
+DT = 0.02
+COMBINATIONS = [
+    [key for key in keys if key]
+    for keys in itertools.product(["", "W", "S"], ["", "A", "D"], ["", "Q", "E"], ["", "SHIFT"])
+]
+
+
+def run(teleop, seconds):
+    return np.array([teleop.update(LEVEL).copy() for _ in range(round(seconds / DT))])
+
+
+@pytest.mark.parametrize(
+    "keys, expected",
+    [
+        ("", (0, 0, 0)),
+        ("W", (SPEED, 0, 0)),
+        ("S", (-SPEED, 0, 0)),
+        ("A", (0, SPEED, 0)),
+        ("D", (0, -SPEED, 0)),
+        ("Q", (0, 0, TURN)),
+        ("E", (0, 0, -TURN)),
+        ("WS", (0, 0, 0)),
+        ("WSA", (0, SPEED, 0)),
+        ("WD", (SPEED / 2, -SPEED / 2, 0)),
+        ("WQ", (SPEED / 2, 0, TURN / 2)),
+    ],
+)
+def test_command_from_keys(keys, expected):
+    command, rough = command_from_keys(set(keys), CONFIG)
+    np.testing.assert_allclose(command, expected)
+    assert not rough
+
+
+def test_shift_selects_the_rough_gait_and_its_speed():
+    command, rough = command_from_keys({"SHIFT", "W"}, CONFIG)
+    np.testing.assert_allclose(command, [CONFIG["rough_gait"]["speed"], 0, 0])
+    assert rough
+
+
+@pytest.mark.parametrize("keys", COMBINATIONS, ids="+".join)
+def test_every_combination_walks_without_a_rejected_step(keys):
+    teleop = Teleop(CONFIG, DT)
+    for key in keys:
+        teleop.press(key)
+    run(teleop, 15)
+    assert teleop.message == ""
+    expected, rough = command_from_keys(set(keys), CONFIG)
+    np.testing.assert_allclose(teleop.gait.command, expected, atol=1e-12)
+    assert teleop.standing == (not expected.any())
+    assert teleop.gait.rough == (rough and expected.any())
+
+
+def test_releasing_the_key_slows_down_and_stands_still():
+    teleop = Teleop(CONFIG, DT)
+    teleop.press("W")
+    run(teleop, 6)
+    teleop.release("W")
+    run(teleop, 8)
+    assert teleop.standing
+    assert not teleop.gait.command.any()
+    assert np.ptp(run(teleop, 1), axis=0).max() == 0
+
+
+def test_space_stops_after_the_current_step_until_keys_are_released():
+    teleop = Teleop(CONFIG, DT)
+    teleop.press("W")
+    run(teleop, 6)
+    teleop.press("SPACE")
+    run(teleop, teleop.gait.step_time + DT)
+    assert teleop.standing and teleop.gait.step_done
+    teleop.release("SPACE")
+    run(teleop, 2)
+    assert teleop.standing  # W is still held
+    teleop.release("W")
+    teleop.press("W")
+    run(teleop, 2)
+    assert not teleop.standing
+
+
+def test_shift_while_walking_slows_down_before_the_gait_changes():
+    teleop = Teleop(CONFIG, DT)
+    teleop.press("W")
+    run(teleop, 6)
+    teleop.press("SHIFT")
+    run(teleop, 8)
+    assert teleop.gait.rough and teleop.message == ""
+    teleop.release("SHIFT")
+    run(teleop, 6)
+    assert not teleop.gait.rough and teleop.message == ""
+
+
+@pytest.mark.parametrize("stage", ["step", "swing"])
+def test_rejected_step_stops_the_robot_and_shows_why(stage, monkeypatch):
+    teleop = Teleop(CONFIG, DT)
+    teleop.press("W")
+    run(teleop, 3)
+    if stage == "step":
+        monkeypatch.setitem(CONFIG["gait"], "speed", 0.2)  # a stride far out of reach
+    else:
+        def reject(lean):
+            raise GaitError("swing rejected: test")
+
+        monkeypatch.setattr(teleop.gait, "_replan_swing", reject)
+    run(teleop, 30)
+    assert "rejected" in teleop.message
+    assert teleop.standing and teleop.gait.step_done
+    assert np.ptp(run(teleop, 1), axis=0).max() == 0  # W is still held
+    teleop.release("W")
+    assert teleop.message  # stays readable until the next move
+    teleop.press("A")
+    assert teleop.message == ""
+
+
+def test_losing_focus_releases_every_key():
+    teleop = Teleop(CONFIG, DT)
+    for key in (*MOVES, "SHIFT"):
+        teleop.press(key)
+    teleop.release_all()
+    assert not teleop.keys
+
+
+def test_reset_starts_from_the_standing_pose():
+    teleop = Teleop(CONFIG, DT)
+    before = teleop.gait.angles.copy()
+    teleop.press("W")
+    run(teleop, 3)
+    teleop.reset()
+    assert teleop.standing
+    np.testing.assert_array_equal(run(teleop, 1)[-1], before)
+
+
+def test_simulated_robot_walks_while_the_key_is_held():
+    simulation = Simulation(*load())
+    steps = round(1 / simulation.model.opt.timestep)
+    simulation.teleop.press("W")
+    for _ in range(6 * steps):
+        simulation.step()
+    assert simulation.speed()[0] == pytest.approx(SPEED, rel=0.2)
+    simulation.teleop.release("W")
+    for _ in range(11 * steps):  # slow down, centre the feet, then fill the speed average
+        simulation.step()
+    assert simulation.teleop.standing
+    assert simulation.speed()[0] < 0.001
+    assert simulation.max_tilt < 2
+    status = dict(simulation.status())
+    assert status["State"] == "standing, normal gait"
+    assert {"Speed", "Tilt", "Torque now", "Torque peak"} <= status.keys()
+    simulation.reset()
+    assert simulation.peak.max() == 0 and abs(simulation.data.qpos[0]) < 0.001
+
+
+def test_fallen_robot_reports_it_and_reset_recovers():
+    simulation = Simulation(*load())
+    simulation.data.qpos[3:7] = [np.cos(0.5), np.sin(0.5), 0, 0]  # rolled 57 degrees
+    simulation.step()
+    assert "fell" in simulation.message()
+    simulation.reset()
+    assert simulation.message() == ""

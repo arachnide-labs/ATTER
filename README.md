@@ -20,6 +20,7 @@ A quadruped spider robot, designed in Fusion and simulated in MuJoCo. Named afte
 pip install -e ".[dev]"
 python scripts/view.py     # open the MuJoCo viewer
 python scripts/walk.py     # walk forward; --help lists the other directions
+python scripts/teleop.py   # drive with the keyboard
 pytest                     # check the model
 ```
 
