@@ -195,7 +195,7 @@ def test_body_is_supported_along_gravity_on_a_slope(uphill):
 @pytest.mark.parametrize("imu_noise", [0, 0.1])
 def test_climbs_slope_within_torque_budget(imu_noise):
     config, model = load(scene="slope")
-    result = walk(config, model, [0.01, 0, 0], 60, rough=True, imu_noise=imu_noise)
+    result = walk(config, model, [0.01, 0, 0], 60, "rough", imu_noise=imu_noise)
     assert not result.fell
     assert result.moved[0] > 0.45
     assert result.torque.max() < TORQUE_BUDGET
@@ -205,7 +205,7 @@ def test_climbs_slope_within_torque_budget(imu_noise):
 def test_crosses_bump(shift):
     config, model = load(scene="bump")
     model.geom("bump").pos[0] += shift
-    result = walk(config, model, [0.01, 0, 0], 60, rough=True)
+    result = walk(config, model, [0.01, 0, 0], 60, "rough")
     assert not result.fell
     assert result.moved[0] > 0.5 + shift
     assert torque_ok("bump", result, TORQUE_BUDGET)

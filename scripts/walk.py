@@ -1,4 +1,4 @@
-"""Walk ATTER with the crawl gait and report distance, tilt and peak torque.
+"""Walk ATTER with one of its gaits and report distance, tilt and peak torque.
 
 Usage:
   python scripts/walk.py forward               # watch one direction in the viewer
@@ -20,6 +20,7 @@ import yaml
 
 from atter.gait import CrawlGait, GaitError
 from atter.kinematics import JOINTS
+from atter.trot import TrotGait
 
 ROOT = Path(__file__).resolve().parents[1]
 # Unit command (vx, vy, yaw rate): forward is +x, left is +y, yaw is counter-clockwise.
@@ -31,6 +32,8 @@ DIRECTIONS = {
     "turn-left": (0, 0, 1),
     "turn-right": (0, 0, -1),
 }
+# Gait names and the config section with their default speed.
+GAITS = {"trot": "trot_gait", "crawl": "gait", "rough": "rough_gait"}
 SETTLE_TIME = 0.5  # s, stand still before the first step
 FALL_TILT = 30  # deg
 
@@ -73,16 +76,22 @@ def longest_run(flags):
     return longest
 
 
-def walk(config, model, command, duration, rough=False, viewer=None, data=None, imu_noise=0.0):
-    """Follow a constant command for whole gait steps covering at least duration.
+def make_gait(config, dt, mode):
+    if mode == "trot":
+        return TrotGait(config, dt)
+    return CrawlGait(config, dt, rough=mode == "rough")
+
+
+def walk(config, model, command, duration, mode="crawl", viewer=None, data=None, imu_noise=0.0):
+    """Follow a constant command for duration seconds with a gait from GAITS.
 
     imu_noise is the standard deviation of the measured tilt in degrees, drawn
     anew for every sample. Raises GaitError if the gait rejects a step.
     """
     data = data or mujoco.MjData(model)
     mujoco.mj_resetDataKeyframe(model, data, model.key("stand").id)
-    gait = CrawlGait(config, model.opt.timestep, rough)
-    actuators = [model.actuator(f"{leg}_{joint}").id for leg in gait.legs for joint in JOINTS]
+    gait = make_gait(config, model.opt.timestep, mode)
+    actuators = [model.actuator(f"{leg}_{joint}").id for leg in config["legs"] for joint in JOINTS]
     base = data.body("base")
     efforts = []  # absolute torque of every joint at every sample
     tilt = yaw = 0.0
@@ -108,8 +117,7 @@ def walk(config, model, command, duration, rough=False, viewer=None, data=None, 
 
     running = all(advance(gait.angles) for _ in range(round(SETTLE_TIME / model.opt.timestep)))
     start = np.array([*base.xpos[:2], yaw])
-    samples = math.ceil(duration / gait.step_time) * (gait.shift_samples + gait.swing_samples)
-    for _ in range(samples):
+    for _ in range(math.ceil(duration / model.opt.timestep)):
         if not running:
             break
         running = advance(gait.update(command, imu_up(data) + noise.normal(0, math.radians(imu_noise), 3)))
@@ -142,18 +150,21 @@ def report(name, result, limit):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("direction", nargs="?", default="forward", choices=[*DIRECTIONS, "all"])
-    parser.add_argument("--speed", type=float, help="m/s (default 0.02, rough 0.01)")
-    parser.add_argument("--turn-rate", type=float, help="rad/s (default 0.2, rough 0.1)")
+    parser.add_argument("--speed", type=float, help="m/s (default from config.yaml)")
+    parser.add_argument("--turn-rate", type=float, help="rad/s (default from config.yaml)")
     parser.add_argument("--duration", type=float, default=20, help="s per direction (default %(default)s)")
     parser.add_argument("--headless", action="store_true", help="run without a viewer, faster than real time")
     parser.add_argument("--scene", default="scene", choices=["scene", "slope", "bump"])
-    parser.add_argument("--rough", action="store_true", help="slower, higher steps for slopes and bumps")
+    parser.add_argument("--gait", default="trot", choices=GAITS, help="trot for flat ground, rough for slopes "
+                        "and bumps, crawl for slow careful walking (default %(default)s)")
+    parser.add_argument("--rough", dest="gait", action="store_const", const="rough", help="short for --gait rough")
     parser.add_argument("--version", default="v1")
     args = parser.parse_args()
-    speed = args.speed if args.speed is not None else 0.01 if args.rough else 0.02
-    turn_rate = args.turn_rate if args.turn_rate is not None else 0.1 if args.rough else 0.2
 
     config, model = load(args.version, args.scene)
+    defaults = config[GAITS[args.gait]]
+    speed = args.speed if args.speed is not None else defaults["speed"]
+    turn_rate = args.turn_rate if args.turn_rate is not None else defaults["turn_rate"]
     data = mujoco.MjData(model)
     limit = config["servo"]["stall_torque"] / 2
     names = list(DIRECTIONS) if args.direction == "all" else [args.direction]
@@ -168,7 +179,7 @@ def main():
                 break
             try:
                 result = walk(config, model, command_for(name, speed, turn_rate),
-                              args.duration, args.rough, viewer, data)
+                              args.duration, args.gait, viewer, data)
             except GaitError as error:
                 print(f"\n{name}: {error}")
                 failed = True

@@ -70,5 +70,14 @@ rough_gait:                 # replaces gait values on slopes and over bumps, up 
   landing_tilt: 0.15
   travel_share: 0.5         # up, across, down
 
+trot_gait:                  # diagonal pairs, main gait on flat ground
+  speed: 0.05               # m/s
+  turn_rate: 0.37           # rad/s
+  period: 0.70              # s, one step of all legs
+  swing_share: 0.5          # of the period, at most 0.5 so that two feet stay down
+  lift_height: 0.008        # peak, at mid-swing; higher steps rock the body more
+  acceleration: 0.10        # m/s2
+  center_time: 0.30         # s, body moves over the feet before the first step
+
 limits:
   max_inward_stride: 0.015  # a lifted foot exceeds the knee limit beyond this

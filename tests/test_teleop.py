@@ -12,7 +12,7 @@ from walk import load
 
 ROBOT = Path(__file__).resolve().parents[1] / "robots" / "v1"
 CONFIG = yaml.safe_load((ROBOT / "config.yaml").read_text())
-SPEED, TURN = CONFIG["gait"]["speed"], CONFIG["gait"]["turn_rate"]
+SPEED, TURN = CONFIG["trot_gait"]["speed"], CONFIG["trot_gait"]["turn_rate"]
 LEVEL = np.array([0, 0, 1.0])
 DT = 0.02
 COMBINATIONS = [
@@ -63,7 +63,7 @@ def test_every_combination_walks_without_a_rejected_step(keys):
     expected, rough = command_from_keys(set(keys), CONFIG)
     np.testing.assert_allclose(teleop.gait.command, expected, atol=1e-12)
     assert teleop.standing == (not expected.any())
-    assert teleop.gait.rough == (rough and expected.any())
+    assert teleop.rough == (rough and expected.any())
 
 
 def test_releasing_the_key_slows_down_and_stands_still():
@@ -77,13 +77,16 @@ def test_releasing_the_key_slows_down_and_stands_still():
     assert np.ptp(run(teleop, 1), axis=0).max() == 0
 
 
-def test_space_stops_after_the_current_step_until_keys_are_released():
+@pytest.mark.parametrize("rough, longest", [(False, 2), (True, 1)])
+def test_space_stops_the_robot_until_keys_are_released(rough, longest):
     teleop = Teleop(CONFIG, DT)
+    if rough:
+        teleop.press("SHIFT")
     teleop.press("W")
     run(teleop, 6)
     teleop.press("SPACE")
-    run(teleop, teleop.gait.step_time + DT)
-    assert teleop.standing and teleop.gait.step_done
+    run(teleop, longest)
+    assert teleop.standing
     teleop.release("SPACE")
     run(teleop, 2)
     assert teleop.standing  # W is still held
@@ -93,25 +96,26 @@ def test_space_stops_after_the_current_step_until_keys_are_released():
     assert not teleop.standing
 
 
-def test_shift_while_walking_slows_down_before_the_gait_changes():
+def test_shift_while_walking_stops_before_the_gait_changes():
     teleop = Teleop(CONFIG, DT)
     teleop.press("W")
     run(teleop, 6)
     teleop.press("SHIFT")
     run(teleop, 8)
-    assert teleop.gait.rough and teleop.message == ""
+    assert teleop.rough and not teleop.standing and teleop.message == ""
     teleop.release("SHIFT")
     run(teleop, 6)
-    assert not teleop.gait.rough and teleop.message == ""
+    assert not teleop.rough and not teleop.standing and teleop.message == ""
 
 
 @pytest.mark.parametrize("stage", ["step", "swing"])
 def test_rejected_step_stops_the_robot_and_shows_why(stage, monkeypatch):
     teleop = Teleop(CONFIG, DT)
+    teleop.press("SHIFT")
     teleop.press("W")
     run(teleop, 3)
     if stage == "step":
-        monkeypatch.setitem(CONFIG["gait"], "speed", 0.2)  # a stride far out of reach
+        monkeypatch.setitem(CONFIG["rough_gait"], "speed", 0.2)  # a stride far out of reach
     else:
         def reject(lean):
             raise GaitError("swing rejected: test")
@@ -125,6 +129,33 @@ def test_rejected_step_stops_the_robot_and_shows_why(stage, monkeypatch):
     assert teleop.message  # stays readable until the next move
     teleop.press("A")
     assert teleop.message == ""
+
+
+def test_trot_speed_out_of_reach_stops_the_robot_and_shows_why(monkeypatch):
+    monkeypatch.setitem(CONFIG["trot_gait"], "speed", 0.5)
+    teleop = Teleop(CONFIG, DT)
+    teleop.press("W")
+    run(teleop, 8)
+    assert "rejected" in teleop.message
+    assert teleop.standing  # W is still held
+    teleop.release("W")
+    monkeypatch.setitem(CONFIG["trot_gait"], "speed", 0.05)
+    teleop.press("W")
+    run(teleop, 3)
+    assert teleop.message == "" and not teleop.standing
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_random_keys_never_make_the_joints_jump(seed):
+    random = np.random.default_rng(seed)
+    teleop = Teleop(CONFIG, DT)
+    angles = [teleop.gait.angles.copy()]
+    for _ in range(30):
+        for key in random.choice([*MOVES, "SHIFT", "SPACE"], 2, replace=False):
+            (teleop.release if key in teleop.keys else teleop.press)(str(key))
+        angles.extend(run(teleop, random.uniform(0.1, 2)))
+    speed = np.abs(np.diff(angles, axis=0)).max() / DT
+    assert speed < CONFIG["servo"]["no_load_speed"]
 
 
 def test_losing_focus_releases_every_key():
@@ -157,9 +188,9 @@ def test_simulated_robot_walks_while_the_key_is_held():
         simulation.step()
     assert simulation.teleop.standing
     assert simulation.speed()[0] < 0.001
-    assert simulation.max_tilt < 2
+    assert simulation.max_tilt < 5
     status = dict(simulation.status())
-    assert status["State"] == "standing, normal gait"
+    assert status["State"] == "standing, trot gait"
     assert {"Speed", "Tilt", "Torque now", "Torque peak"} <= status.keys()
     simulation.reset()
     assert simulation.peak.max() == 0 and abs(simulation.data.qpos[0]) < 0.001

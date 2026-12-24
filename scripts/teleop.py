@@ -28,9 +28,9 @@ KEYS = {
 }
 MAX_CATCH_UP = 0.05  # s of simulation per frame; a slow computer runs in slow motion
 DRAG = 0.25  # deg of camera rotation per pixel
-SPEED_WINDOW = 2.4  # s, one round of steps, because the body moves in bursts
+SPEED_WINDOW = {False: 0.7, True: 3.2}  # s, one round of steps of the trot and the rough gait
 HELP = "W/S\nA/D\nQ/E\nShift\nSpace\nR\nMouse", (
-    "forward / backward\nleft / right\nturn\nrough gait\nstop\nreset\ncamera, zoom"
+    "forward / backward\nleft / right\nturn\nrough gait (slope, bump)\nstop\nreset\ncamera, zoom"
 )
 
 
@@ -55,7 +55,7 @@ class Simulation:
         self.torque = np.zeros(len(self.names))
         self.peak = np.zeros(len(self.names))
         self.fell = False
-        self.track = deque(maxlen=round(SPEED_WINDOW / self.model.opt.timestep))
+        self.track = deque(maxlen=round(max(SPEED_WINDOW.values()) / self.model.opt.timestep))
 
     def step(self):
         if not self.fell:
@@ -73,8 +73,10 @@ class Simulation:
         """Measured speed (m/s) and yaw rate (rad/s), averaged over SPEED_WINDOW."""
         if len(self.track) < 2:
             return 0.0, 0.0
-        first, last = self.track[0], self.track[-1]
-        duration = (len(self.track) - 1) * self.model.opt.timestep
+        samples = round(SPEED_WINDOW[self.teleop.rough] / self.model.opt.timestep)
+        samples = min(samples, len(self.track) - 1)
+        first, last = self.track[-1 - samples], self.track[-1]
+        duration = samples * self.model.opt.timestep
         turned = math.remainder(last[2] - first[2], math.tau)
         return math.dist(first[:2], last[:2]) / duration, turned / duration
 
@@ -95,7 +97,7 @@ class Simulation:
         over = "  OVER BUDGET" if self.peak[top] > self.budget else ""
         state = "fallen" if self.fell else "standing" if self.teleop.standing else "walking"
         return [
-            ("State", f"{state}, {'rough' if gait.rough else 'normal'} gait"),
+            ("State", f"{state}, {'rough' if self.teleop.rough else 'trot'} gait"),
             ("Speed", f"{speed * 1000:.0f} mm/s, {math.degrees(yaw_rate):+.0f} deg/s"),
             ("Target", f"{math.hypot(*gait.command[:2]) * 1000:.0f} mm/s, "
                        f"{math.degrees(gait.command[2]):+.0f} deg/s"),
