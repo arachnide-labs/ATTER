@@ -91,8 +91,8 @@ trot_gait:                  # diagonal pairs, main gait; SIMULATION ONLY at this
 
 # SIMULATION ONLY until the real servos are tested.
 terrain_gait:               # replaces trot_gait values: quick high steps for small obstacles
-  speed: 0.10               # m/s
-  turn_rate: 0.75           # rad/s
+  speed: 0.04               # m/s; keeps the RMS torque below 38% of stall after a mode switch
+  turn_rate: 0.30           # rad/s
   period: 0.45
   swing_share: 0.45
   lift_height: 0.016

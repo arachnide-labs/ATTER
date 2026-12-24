@@ -19,7 +19,7 @@ from walk import GAITS, command_for, load, report, torque_ok, walk
 # first edge: 0.5 m up the slope, and 0.1 m clear of the bump.
 RUNS = {
     f"{gait} {name}": ("scene", gait, direction, duration, goal)
-    for gait, travel_time, turn_time in (("trot", 19, 10), ("slow", 28, 14), ("terrain", 25, 12), ("crawl", 118, 36))
+    for gait, travel_time, turn_time in (("trot", 19, 10), ("slow", 28, 14), ("terrain", 54, 23), ("crawl", 118, 36))
     for name, direction, duration, goal in (  # feet slip a little, so turns take longer than planned
         ("forward 2 m", "forward", travel_time, 2.0),
         ("backward 2 m", "backward", travel_time, 2.0),

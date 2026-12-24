@@ -215,6 +215,9 @@ def test_terrain_mode_switches_at_a_step_start_while_walking(monkeypatch):
     assert teleop.mode == "terrain" and teleop.message == ""
 
 
+TERRAIN_AVERAGE = CONFIG["torque_limits"]["average"]["terrain"]
+
+
 @pytest.mark.parametrize("key, delay", [("G", 0), ("G", 0.13), ("G", 0.27), ("TG", 0.1)])
 def test_switching_to_terrain_and_back_keeps_the_torque_limits(key, delay):
     simulation = Simulation(*load())
@@ -226,6 +229,8 @@ def test_switching_to_terrain_and_back_keeps_the_torque_limits(key, delay):
         for _ in range(round(wait * steps)):
             simulation.step()
             assert not simulation.over_budget()
+            if simulation.average_limit == TERRAIN_AVERAGE and simulation.samples > steps:
+                assert simulation.rms() <= 0.38 * simulation.available  # margin to the 40% limit
         simulation.teleop.press("G")
     assert not simulation.fell and simulation.max_tilt < 8
     assert dict(simulation.status())["State"].startswith("walking")
