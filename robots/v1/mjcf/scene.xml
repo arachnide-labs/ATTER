@@ -1,0 +1,18 @@
+<mujoco model="atter_v1 scene">
+  <include file="atter.xml"/>
+  <statistic center="0 0 0.05" extent="0.35"/>
+  <visual>
+    <headlight diffuse="0.5 0.5 0.5" ambient="0.35 0.35 0.35"/>
+    <global offwidth="1600" offheight="1200"/>
+    <map znear="0.01"/>
+  </visual>
+  <asset>
+    <texture name="sky" type="skybox" builtin="gradient" rgb1="0.35 0.35 0.42" rgb2="0.08 0.08 0.11" width="256" height="1536"/>
+    <texture name="grid" type="2d" builtin="checker" rgb1="0.30 0.30 0.34" rgb2="0.24 0.24 0.28" width="256" height="256"/>
+    <material name="grid" texture="grid" texrepeat="20 20" texuniform="true"/>
+  </asset>
+  <worldbody>
+    <light pos="0.4 -0.4 1.2" dir="-0.3 0.3 -1" diffuse="0.6 0.6 0.6"/>
+    <geom name="floor" type="plane" size="5 5 0.1" material="grid" friction="0.8 0.005 0.0001"/>
+  </worldbody>
+</mujoco>

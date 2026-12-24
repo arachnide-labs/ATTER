@@ -1,2 +1,40 @@
-# spidee
-Quadruped spider robot, designed and simulated in Fusion and MuJoCo.
+# ATTER
+
+A quadruped spider robot, designed in Fusion and simulated in MuJoCo. Named after "attercop", an old English word for spider.
+
+![ATTER v1 standing in MuJoCo](robots/v1/docs/stand.png)
+
+**Status:** v1.0.0 is in simulation. It stands; walking is not implemented yet, and no physical robot has been built.
+
+| | v1 |
+|---|---|
+| Joints | 12 (4 legs, 3 each) |
+| Servo | MG90S |
+| Standing size | 203 × 203 × 85 mm |
+| Mass | about 436 g (CAD plus estimated electronics) |
+| Controller | ESP32 |
+
+## Quick start
+
+```bash
+pip install -e ".[dev]"
+python scripts/view.py     # open the MuJoCo viewer
+pytest                     # check the model
+```
+
+## Layout
+
+```text
+src/atter/        shared control code
+scripts/          model generator and viewer
+tests/            model checks
+robots/v1/        config, CAD, MJCF and spec for version 1
+```
+
+`robots/v1/config.yaml` is the source of truth for the simulated robot. After editing it, run `python scripts/build_mjcf.py`.
+
+The full design specification is in [robots/v1/docs/spec.md](robots/v1/docs/spec.md) (in Indonesian).
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).

@@ -1,0 +1,49 @@
+# ATTER v1.0.0. Lengths in metres, angles in degrees, masses in kg.
+# Values marked "est" are estimates until measured on real parts.
+name: atter_v1
+
+geometry:
+  coxa_axis_radius: 0.048   # body centre to yaw axis
+  coxa: 0.028
+  femur: 0.045
+  tibia: 0.070              # knee axis to sole
+  foot_radius: 0.0045
+
+# Leg azimuth from the robot's forward direction (+x), counter-clockwise.
+legs: {L1: 45, L2: 135, L3: 225, L4: 315}
+
+# Sign convention used by the MJCF and by all code:
+#   coxa  + : counter-clockwise seen from above
+#   femur + : knee goes up
+#   knee  + : foot moves inward (interior knee angle = 90 - knee)
+# Fusion uses the opposite sign for coxa and femur.
+joints:
+  coxa:  {range: [-35, 35], stand: 0}
+  femur: {range: [-20, 75], stand: 30}
+  knee:  {range: [-40, 45], stand: 15}
+
+servo:                      # MG90S at 6 V
+  stall_torque: 0.216       # N m
+  no_load_speed: 13.1       # rad/s
+  kp: 5.0                   # est
+  kv: 0.06                  # est
+  armature: 2.0e-4          # est
+  frictionloss: 0.005       # est
+  mass: 0.0134
+
+materials:
+  petg_density: 1270
+  foot_friction: 0.8        # est, with rubber or heat-shrink sleeve
+
+# Components placed in the body frame: [x, y, z] centre and half sizes.
+electronics:                # masses est
+  battery: {mass: 0.060, pos: [0, 0, -0.0027],      size: [0.036, 0.0175, 0.0085]}
+  ubec_a:  {mass: 0.011, pos: [0, 0.0088, 0.0123],  size: [0.0215, 0.0085, 0.0035]}
+  ubec_b:  {mass: 0.011, pos: [0, -0.0088, 0.0123], size: [0.0215, 0.0085, 0.0035]}
+  esp32:   {mass: 0.010, pos: [0, 0, 0.0255],       size: [0.026, 0.014, 0.007]}
+  imu:     {mass: 0.002, pos: [0, 0.0245, 0.020],   size: [0.0105, 0.008, 0.0015]}
+  buck:    {mass: 0.003, pos: [0, -0.0245, 0.021],  size: [0.011, 0.0085, 0.0025]}
+  wiring:  {mass: 0.055, pos: [0, 0, 0.010],        size: [0.045, 0.045, 0.015]}
+
+limits:
+  max_inward_stride: 0.015  # a lifted foot exceeds the knee limit beyond this
