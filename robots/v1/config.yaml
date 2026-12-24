@@ -105,6 +105,22 @@ slow_gait:                  # replaces trot_gait values
   speed: 0.08               # m/s
   turn_rate: 0.60           # rad/s
 
+# Jump on the spot. SIMULATION ONLY until the real servos are tested.
+# All legs take the same pose, coxa 0. move and hold count servo commands (20 ms).
+jump:
+  phases:
+    - {femur: 28.3, knee: 21.3, move: 20, hold: 15}    # crouch
+    - {femur: -14.2, knee: -18.5, move: 2, hold: 2}    # push off
+    - {femur: 26.8, knee: -36.6, move: 1, hold: 1}     # pull the feet up
+    - {femur: -10.0, knee: -18.0, move: 2, hold: 0}    # reach for the ground
+    - {femur: 20.7, knee: 22.9, move: 1, hold: 7}      # give way while landing
+  recover: 8                # commands back to the standing pose
+  settle: 25                # commands standing still before the gait takes over
+  max_tilt: 3               # deg, no start above this
+  pause: 2.0                # s between two jumps
+  stall_time: 0.12          # s in a row at the stall torque; replaces the one below for the jump
+  weak_stall_time: 0.15     # the same when a test weakens the servos
+
 # Highest load of any joint, as a share of the stall torque that is available in the test.
 # The peak is reported, but it is no limit.
 torque_limits:

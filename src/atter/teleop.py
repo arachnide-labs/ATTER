@@ -8,6 +8,7 @@ import math
 import numpy as np
 
 from atter.gait import CrawlGait, GaitError
+from atter.jump import Jump
 from atter.trot import TrotGait
 
 # Direction of each key as (vx, vy, yaw rate), in units of the configured speed.
@@ -23,6 +24,7 @@ ROUGH = "SHIFT"
 STOP = "SPACE"
 SLOW = "T"  # switches the slow mode on and off
 TERRAIN = "G"  # switches the terrain mode on and off
+JUMP = "J"  # one jump on the spot
 # Modes of the trot and the config section with their speed.
 MODES = {"normal": "trot_gait", "slow": "slow_gait", "terrain": "terrain_gait"}
 
@@ -55,6 +57,10 @@ class Teleop:
     TERRAIN switches to quick high steps for small obstacles and back. The change waits
     for the start of a step and for the speed of the new mode; the robot keeps walking.
     It is for simulation only as well. SLOW leaves the terrain mode.
+
+    JUMP makes one jump on the spot, for simulation only. The robot has to stand still
+    and level; otherwise notice gives the reason. Movement keys pressed or held during
+    the jump do nothing until they are pressed again, as after STOP.
     """
 
     def __init__(self, config, dt):
@@ -70,6 +76,10 @@ class Teleop:
         self.gait = TrotGait(self.config, self.dt, terrain=self.terrain)
         self.rough = False
         self.message = ""  # why the gait rejected a step
+        self.notice = ""  # why the last jump was refused
+        self.jump = None  # the jump that is running
+        self.jump_wanted = False
+        self.pause = 0  # samples until the next jump is allowed
         self.standing = True
         self.stopping = False  # the crawl has to stop after the present step
         self.blocked = bool(self._moves())
@@ -96,8 +106,10 @@ class Teleop:
             self.terrain = False
         elif key == TERRAIN:
             self.terrain = not self.terrain
+        elif key == JUMP:
+            self.jump_wanted = True
         elif key in MOVES and not self.blocked:
-            self.message = ""
+            self.message = self.notice = ""
 
     def release(self, key):
         self.keys.discard(key)
@@ -111,10 +123,47 @@ class Teleop:
 
     def update(self, up):
         """Return the joint targets for the next sample; up comes from the IMU."""
+        self.pause = max(0, self.pause - 1)
+        if self.jump_wanted:
+            self.jump_wanted = False
+            self.notice = self._jump_obstacle(up)
+            if not self.notice:
+                self.message = ""
+                self.jump = Jump(self.config, self.dt, self.gait.angles)
+        if self.jump:
+            return self._jump()
         command, rough = command_from_keys(set() if self.blocked else self.keys, self.config, self.wanted)
         if command.any() and rough != self.rough:
             command = self._change_gait(rough, command)
         return self._crawl(command, up) if self.rough else self._trot(command)
+
+    def _jump_obstacle(self, up):
+        """Why the robot cannot jump now, or an empty text."""
+        g = self.config["jump"]
+        if self.jump:
+            return "already jumping"
+        if self.pause:
+            return f"wait {self.pause * self.dt:.1f} s after the last jump"
+        if self.gait.command.any() or (self._moves() and not self.blocked):
+            return "the robot is moving"
+        if not self.standing:
+            return "the feet are still stepping"
+        tilt = math.degrees(math.atan2(math.hypot(up[0], up[1]), up[2]))
+        if tilt >= g["max_tilt"]:
+            return f"tilted {tilt:.1f} deg, the limit is {g['max_tilt']} deg"
+        return ""
+
+    def _jump(self):
+        angles = self.jump.update()
+        if self.jump.done:
+            self.jump = None
+            self.pause = round(self.config["jump"]["pause"] / self.dt)
+            self.gait = TrotGait(self.config, self.dt, angles, self.terrain)
+            self.rough = self.stopping = False
+            self.standing = True
+            self.idle_steps = 0
+            self.blocked = bool(self._moves()) or STOP in self.keys
+        return angles
 
     def _moves(self):
         return self.keys & MOVES.keys()

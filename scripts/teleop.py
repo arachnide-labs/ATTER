@@ -7,6 +7,7 @@ Usage: python scripts/teleop.py [--scene scene|slope|bump|arena] [--version v1]
   Q / E      turn left / right        Shift   hold for the rough gait
   T          slow mode on / off
   G          terrain mode on / off: high steps for small obstacles, simulation only
+  J          jump on the spot, only while standing still and level, simulation only
   Mouse drag turns the camera, the wheel zooms, Esc closes the window.
 """
 import argparse
@@ -23,7 +24,7 @@ from atter.teleop import Teleop
 from walk import FALL_TILT, SCENES, SETTLE_TIME, ServoLink, imu_up, load
 
 KEYS = {
-    **{getattr(glfw, f"KEY_{name}"): name for name in "WASDQETG"},
+    **{getattr(glfw, f"KEY_{name}"): name for name in "WASDQETGJ"},
     glfw.KEY_LEFT_SHIFT: "SHIFT",
     glfw.KEY_RIGHT_SHIFT: "SHIFT",
     glfw.KEY_SPACE: "SPACE",
@@ -34,8 +35,8 @@ DRAG = 0.25  # deg of camera rotation per pixel
 GAIT_NAMES = {"normal": "trot"}  # names that differ between the teleop and the config
 RMS_TIME = 1.0  # s after a change of limits before the RMS counts
 SPEED_WINDOW = {False: 0.7, True: 3.2}  # s, one round of steps of the trot and the rough gait
-HELP = "W/S\nA/D\nQ/E\nShift\nT\nG\nSpace\nR\nMouse", (
-    "forward / backward\nleft / right\nturn\nrough gait (slope, bump)\nslow mode on / off\nterrain mode on / off (simulation only)\nstop\nreset\ncamera, zoom"
+HELP = "W/S\nA/D\nQ/E\nShift\nT\nG\nJ\nSpace\nR\nMouse", (
+    "forward / backward\nleft / right\nturn\nrough gait (slope, bump)\nslow mode on / off\nterrain mode on / off (simulation only)\njump (simulation only)\nstop\nreset\ncamera, zoom"
 )
 
 
@@ -50,6 +51,7 @@ class Simulation:
         self.available = config["servo"]["stall_torque"]
         self.names = [f"{leg}_{joint}" for leg in config["legs"] for joint in JOINTS]
         self.actuators = [model.actuator(name).id for name in self.names]
+        self.feet = [model.geom(f"{leg}_foot").id for leg in config["legs"]]
         # Zones of the arena: name, centre and half size.
         self.zones = [
             (site.name.removeprefix("zone_").replace("_", " "), site.pos[:2], site.size[:2])
@@ -67,6 +69,8 @@ class Simulation:
         self.tilt = self.max_tilt = 0.0
         self.torque = np.zeros(len(self.names))
         self.fell = False
+        self.jumping = False
+        self.jump_height = None  # m, of the last jump
         self.average_limit = self.wanted_limit()
         self.limit_until = 0.0  # s, simulation time
         self.clear_load()
@@ -76,6 +80,7 @@ class Simulation:
         self.follow_limit()
         if not self.fell:
             self.data.ctrl[self.actuators] = self.link(self.teleop.update(imu_up(self.data)))
+        self.follow_jump()
         mujoco.mj_step(self.model, self.data)
         rotation = self.data.body("base").xmat.reshape(3, 3)
         self.tilt = math.degrees(math.acos(np.clip(rotation[2, 2], -1, 1)))
@@ -93,6 +98,19 @@ class Simulation:
         self.run = (self.run + 1) * (self.torque >= 0.999 * self.available)
         self.stall_run = max(self.stall_run, self.run.max())
         self.track.append((*self.data.qpos[:2], math.atan2(rotation[1, 0], rotation[0, 0])))
+
+    def follow_jump(self):
+        """Measure the height of a jump and its load apart from the gait."""
+        heights = self.data.geom_xpos[self.feet, 2]
+        jumping = self.teleop.jump is not None
+        if jumping != self.jumping:
+            self.jumping = jumping
+            self.clear_load()
+            if jumping:
+                self.ground = heights.copy()
+                self.jump_height = 0.0
+        if jumping:  # the lowest foot counts
+            self.jump_height = max(self.jump_height, float((heights - self.ground).min()))
 
     def clear_load(self):
         """Start measuring the load again."""
@@ -127,6 +145,8 @@ class Simulation:
         """Whether a joint broke the torque_limits of the config since the last change."""
         limits = self.config["torque_limits"]
         timestep = self.model.opt.timestep
+        if self.jumping:  # the jump has a stall limit only
+            return bool(self.stall_run * timestep > self.config["jump"]["stall_time"] + 1e-9)
         return bool(
             self.average > self.average_limit * self.available
             or self.stall_run * timestep > limits["stall_time"] + 1e-9
@@ -151,6 +171,8 @@ class Simulation:
             # One line per part and per joint, so that it fits beside the status.
             reason = self.teleop.message.replace("rejected: ", "rejected\n").replace("], ", "]\n")
             return f"Stopped: {reason}\nRelease the keys to go on, or press R."
+        if self.teleop.notice:
+            return f"No jump: {self.teleop.notice}"
         return ""
 
     def zone(self):
@@ -166,8 +188,14 @@ class Simulation:
         speed, yaw_rate = self.speed()
         top = int(self.peak.argmax())
         over = "  OVER BUDGET" if self.over_budget() else ""
-        state = "fallen" if self.fell else "standing" if self.teleop.standing else "walking"
+        state = "fallen" if self.fell else "jumping" if self.jumping else "standing" if self.teleop.standing else "walking"
         note = " (simulation only)" if self.teleop.mode == "terrain" else ""
+        load = (f"average {self.average / self.available:.0%} (limit {self.average_limit:.0%}), "
+                f"RMS {self.rms() / self.available:.0%}")
+        if self.jumping:
+            load = (f"at stall {self.stall_run * self.model.opt.timestep:.2f} s "
+                    f"(limit {self.config['jump']['stall_time']} s)")
+        height = "none yet" if self.jump_height is None else f"{self.jump_height * 1000:.0f} mm"
         rows = [
             ("State", f"{state}, {self.teleop.mode} gait{note}"),
             ("Speed", f"{speed * 1000:.0f} mm/s, {math.degrees(yaw_rate):+.0f} deg/s"),
@@ -176,8 +204,8 @@ class Simulation:
             ("Tilt", f"{self.tilt:.1f} deg (max {self.max_tilt:.1f})"),
             ("Torque now", f"{self.torque.max():.3f} N m"),
             ("Torque peak", f"{self.peak[top]:.3f} N m, {self.names[top]}"),
-            ("Load", f"average {self.average / self.available:.0%} (limit {self.average_limit:.0%}), "
-                     f"RMS {self.rms() / self.available:.0%}{over}"),
+            ("Load", load + over),
+            ("Last jump", f"{height} (simulation only)"),
         ]
         return rows + [("Zone", self.zone())] if self.zones else rows
 
