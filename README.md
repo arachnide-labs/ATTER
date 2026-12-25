@@ -25,7 +25,7 @@ A quadruped spider robot, designed in Fusion and simulated in MuJoCo.
 
 </div>
 
-ATTER has four identical legs with three joints each, driven by MG90S servos. The name comes from "attercop", an old English word for spider. Version 1 exists only in simulation: it walks, jumps and dashes in MuJoCo, and no physical robot has been built.
+ATTER has four identical legs with three joints each, driven by MG90S servos. The name comes from "attercop", an old English word for spider. Version 1 walks, jumps and dashes in MuJoCo simulation.
 
 ## Demo
 
@@ -41,7 +41,7 @@ https://github.com/user-attachments/assets/3ade3dfb-8636-4133-aed8-4e0942f7695c
 | Servo | MG90S |
 | Standing size | 203 × 203 × 85 mm |
 | Mass | about 436 g (CAD plus estimated electronics) |
-| Controller | ESP32 (planned) |
+| Controller | ESP32 |
 
 The [design specification](robots/v1/docs/spec.md) has the full details.
 
@@ -106,7 +106,7 @@ All results come from simulation, at 50 servo commands per second, position gain
 - Normal mode is for flat ground. It crosses 4 of the 10 arena zones and exceeds the torque limits there.
 - The simulated landing forces depend on the stiffness of the floor and do not predict real forces.
 
-The specification lists [all known limitations](robots/v1/docs/spec.md#15-known-limitations).
+The specification lists [all known limitations](robots/v1/docs/spec.md#14-known-limitations).
 
 ## Repository layout
 

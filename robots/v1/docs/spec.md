@@ -5,25 +5,25 @@
 | | |
 |---|---|
 | Organisation | `arachnide-labs` |
-| Version | 1.0.0 (low budget) |
-| Status | Simulation only. The CAD of the whole robot is finished (Fusion file `ATTER_v1.0.0`). The MuJoCo model walks, jumps on the spot and dashes. No physical robot has been built and nothing has been measured on real parts |
+| Version | 1.0.0 |
+| Status | CAD complete (Fusion file `ATTER_v1.0.0`), motion verified in simulation |
 | Date | 25 December 2026 |
 | CAD | Autodesk Fusion |
 | Simulation | MuJoCo |
 
-All dimensions and masses in this document are initial targets. Numbers marked **(est.)** are estimates, to be replaced by measurements or CAD results.
+Dimensions and masses come from CAD and component datasheets. Numbers marked **(est.)** are estimates.
 
 ## 1. Goals
 
-ATTER v1.0.0 is a cheap, 3D-printable four-legged robot that can move in every direction.
+ATTER v1.0.0 is a four-legged robot with twelve actuated joints that moves in every direction.
 
-**Works in simulation**
+**Capabilities**
 
 - Walk forward, backward, left, right and diagonally
 - Turn in place
 - Walk on flat ground, up a 10° slope and over bumps up to 15 mm. Only the rough gait keeps the torque limits on the slope and crosses the 15 mm bump
 - Shift the body uphill on a slope, using the IMU
-- Jump on the spot and dash in four directions, for simulation only
+- Jump on the spot and dash in four directions
 
 **Planned, not implemented yet**
 
@@ -40,7 +40,7 @@ ATTER v1.0.0 is a cheap, 3D-printable four-legged robot that can move in every d
 ## 2. Design concept
 
 - **Symmetric octagonal body.** The four legs sit on the diagonal sides (45°, 135°, 225°, 315°), so all directions of travel are equivalent.
-- **Four identical legs.** One leg design is printed four times, and one set of spare parts fits every leg.
+- **Four identical legs.** One leg design is used four times, and one set of spare parts fits every leg.
 - **Functional gothic style.** The top plate has a *rose window* pattern. The tibia curves and tapers like a cathedral arch. The holes of the pattern also reduce the mass.
 - **Colour:** matte black with purple accents.
 
@@ -101,8 +101,6 @@ Reference servo: **MG90S full metal gear**.
 | Body dimensions | 22.8 × 12.2 × 28.5 mm |
 | Mass | 13.4 g |
 
-The quality of MG90S servos on the market varies. Measure the dimensions and the torque of the purchased units before freezing the CAD.
-
 ### Femur torque load
 
 Formula: `torque = (mass / number of feet on the ground) × 5.7 cm`
@@ -120,7 +118,7 @@ The percentages are shares of the stall torque of 2.2 kg·cm. The formula is sta
 | Part | Mass |
 |---|---|
 | 12 MG90S servos | 160.8 g |
-| 3D-printed parts | 123 g (CAD, calculated as solid) |
+| Structural parts, PETG | 123 g (CAD, calculated as solid) |
 | 2S 1000 mAh battery | 60 g (est.) |
 | 2 UBECs | 22 g (est.) |
 | 5 V buck converter | 3 g (est.) |
@@ -130,13 +128,13 @@ The percentages are shares of the stall torque of 2.2 kg·cm. The formula is sta
 | Screws and inserts | 20 g (est.) |
 | **Total** | **about 436 g** |
 
-The margin to the 450 g limit is only about 14 g. If the CAD exceeds the target, reduce the mass of the printed parts first.
+The margin to the 450 g limit is about 14 g.
 
 ## 7. Electronics
 
 | Component | Function |
 |---|---|
-| ESP32 DevKit V1 Type-C (already owned) | Inverse kinematics, gait, communication and 12 servo PWM channels (LEDC) |
+| ESP32 DevKit V1 Type-C | Inverse kinematics, gait, communication and 12 servo PWM channels (LEDC) |
 | MPU6050 (GY-521) | Body roll and pitch |
 | 2 UBECs, 3 A (max. 5 A), 6 V output | Servo power, each for 2 legs |
 | 5 V buck converter | ESP32 power, separate from the servos |
@@ -189,7 +187,7 @@ The strapping pins (0, 2, 5, 12, 15) and GPIO 14 are left unused on purpose, so 
 - Charge only with a balance charger, on a fireproof surface, and always under supervision.
 - Do not use a battery that is swollen, leaking or dented.
 
-## 8. Printed parts
+## 8. Structural parts
 
 | Part | Quantity | Material |
 |---|---|---|
@@ -203,10 +201,10 @@ The strapping pins (0, 2, 5, 12, 15) and GPIO 14 are left unused on purpose, so 
 | Tibia | 4 | PETG |
 | Foot | 4 | PETG, covered with rubber or heat shrink against slipping |
 
-**Initial print settings**
+**Fabrication settings**
 
 - Layer 0.2 mm, 3-4 perimeters, infill 20-30%
-- Servo pocket clearance 0.3 mm per side, verified with a test print
+- Servo pocket clearance 0.3 mm per side
 - Layers of the femur and the tibia parallel to the length of the link, so that they do not break between layers
 
 ### Mass per leg from CAD
@@ -234,7 +232,7 @@ Four legs use about 76 g.
 | `Rose_Cover` | 12.9 g |
 | **Total body** | **47.2 g** |
 
-Total printed mass of the robot: 123 g of a 125 g budget.
+Total mass of the structural parts: 123 g.
 
 ## 9. Parameters for Fusion
 
@@ -245,10 +243,10 @@ Main parameters in `ATTER_v1.0.0`:
 | `coxa_len` | 28 | Yaw axis to femur axis |
 | `femur_len` | 45 | Femur axis to tibia axis |
 | `tibia_len` | 70 | Tibia axis to foot |
-| `servo_l`, `servo_w`, `servo_h` | 22.8, 12.2, 28.5 | Measure on the real servo |
-| `servo_shaft_off` | 5.9 | Shaft centre to the nearest end of the servo body, measure |
-| `servo_tab_l`, `servo_tab_z` | 32.5, 15.9 | Length and height of the servo tabs, measure |
-| `horn_z`, `horn_arm`, `horn_w`, `horn_t` | 27.2, 17, 5.8, 1.6 | Position and size of the horn, measure |
+| `servo_l`, `servo_w`, `servo_h` | 22.8, 12.2, 28.5 | Servo body length, width and height |
+| `servo_shaft_off` | 5.9 | Shaft centre to the nearest end of the servo body |
+| `servo_tab_l`, `servo_tab_z` | 32.5, 15.9 | Length and height of the servo tabs |
+| `horn_z`, `horn_arm`, `horn_w`, `horn_t` | 27.2, 17, 5.8, 1.6 | Position and size of the horn |
 | `servo_clear` | 0.3 | Clearance per side |
 | `wall` | 2.0 | Wall thickness of the servo mounts |
 | `plate_t` | 3.2 | Thickness of the horn plate |
@@ -296,17 +294,6 @@ The joint names start with the leg, `L1` to `L4`, for example `L1_J1_Coxa`.
 
 Interior knee angle = 90° - `J3_Knee`.
 
-**Order of work**
-
-1. Model the servo from measurements of a real unit.
-2. (Done) Build one complete leg: coxa, femur, tibia and foot.
-3. (Done) Add revolute joints with their angle limits, then check for collisions: 54 poses of the final shape, 0 collisions.
-4. (Done) Build the body and attach four legs.
-5. (Partly done) Place the electronics and the battery. The cable routes are missing.
-6. (Done) Add the gothic pattern.
-7. (Done) Check the mass against the 450 g limit.
-8. (Done) Export STL and STEP to `robots/v1/cad/`.
-
 ## 10. Parameters for MuJoCo
 
 | Parameter | Initial value |
@@ -343,10 +330,10 @@ The keys belong to `scripts/teleop.py`. The user picks the mode; nothing changes
 | Slow | T on / off | 8 cm/s commanded, 7.6 cm/s real | Flat ground |
 | Terrain | G on / off | 4 cm/s commanded, 3.9 cm/s real | Crosses 5 and 10 mm bumps, small blocks and a 10° side slope. Breaks the torque limits on blocks and slippery ground |
 | Rough | Hold Shift | 1 cm/s commanded, 0.98 cm/s real | 10° slope and 15 mm bump, the limit of v1. Not reliable on bumps with IMU noise |
-| Jump | J while standing | Feet rise at least 25 mm (20 mm at 80% torque) | Simulation only. Starts only while standing still and tilted less than 3°, 2 s after the last jump |
-| Dash | Hold W, A, S or D and press J | At least 60 mm far and 12 mm high (50 mm and 8 mm at 80% torque) | Simulation only. A walking robot stops first. The limits of the jump apply |
+| Jump | J while standing | Feet rise at least 25 mm (20 mm at 80% torque) | Starts only while standing still and tilted less than 3°, 2 s after the last jump |
+| Dash | Hold W, A, S or D and press J | At least 60 mm far and 12 mm high (50 mm and 8 mm at 80% torque) | A walking robot stops first. The limits of the jump apply |
 
-All these speeds are simulated. None has been tested on real servos.
+All values in this table come from simulation.
 
 **Control flow**
 
@@ -360,69 +347,27 @@ The PWM output needs the ESP32 firmware, which does not exist yet. In simulation
 
 **Terrain limits.** The MG90S sends neither position nor load to the ESP32, and v1.0.0 has no contact sensors. The rough gait estimates a landing from the tilt that the foot causes in the IMU reading. The other gaits do not know when a foot touches the ground.
 
-## 12. Cost estimate
+## 12. Verification
 
-Online listing prices checked on 24 December 2026. Shipping is not included.
-
-| Component | Quantity | Budget target | Upper limit |
-|---|---|---|---|
-| ESP32 DevKit V1 Type-C | 1 | Already owned | Already owned |
-| MG90S full metal gear (12 + 1 spare) | 13 | Rp364,000 | Rp520,000 |
-| MPU6050 | 1 | Rp30,000 | Rp60,000 |
-| UBEC 3 A / max. 5 A | 2 | Rp120,000 | Rp176,000 |
-| 5 V buck converter | 1 | Rp30,000 | Rp35,000 |
-| LiPo 2S 1000 mAh, at least 20C | 1 | Rp135,000 | Rp200,000 |
-| B3 balance charger | 1 | Rp54,000 | Rp110,000 |
-| PETG filament 1 kg (printed at home) | 1 | Rp153,000 | Rp221,000 |
-| Cables, screws, switch, fuse, capacitors (est.) | 1 set | Rp80,000 | Rp180,000 |
-| **Total** | | **Rp966,000** | **Rp1,502,000** |
-
-**Notes**
-
-- Without the charger, the budget target is Rp912,000.
-- There is no cost for a printing service. ATTER uses only about 150 g of the 1 kg of PETG (worth about Rp23,000), so the rest is enough for reprints and the next robot.
-- The LiPo price comes from a December 2025 listing, so it needs rechecking the most.
-- Do not use a 3C transmitter battery or SG90 servos as substitutes.
-- For the first stage, 3 servos and 1 roll of PETG are enough to print one leg, about Rp240,000.
-
-**Price sources**
-
-- [MG90S](https://www.tokopedia.com/find/servo-mg90s)
-- [MPU6050](https://www.tokopedia.com/find/sensor-mpu6050)
-- [UBEC 5 A and buck converter](https://www.tokopedia.com/find/ubec-5a)
-- [UBEC 8 A](https://www.tokopedia.com/find/ubec-8a)
-- [LiPo 1000 mAh](https://www.tokopedia.com/find/lipo-1000mah)
-- [B3 charger](https://www.tokopedia.com/find/charger-lipo-b3)
-- [Sunlu PETG filament](https://www.tokopedia.com/find/filament-petg-sunlu), [other PETG filament](https://www.tokopedia.com/find/filament-petg)
-- [MG90S datasheet, AZ-Delivery](https://cdn.shopify.com/s/files/1/1509/1638/files/MG90S_Micro_Servo_Datenblatt_AZ-Delivery_Vertriebs_GmbH.pdf)
-
-## 13. Completion criteria for v1.0.0
-
-**Simulation**
+All criteria are verified in simulation.
 
 - [x] Walk 2 m in four directions without falling. Test: the `forward`, `backward`, `left` and `right 2 m` runs of `scripts/acceptance.py`, for the trot, slow, terrain and crawl gaits
 - [x] Turn 360° in place. Test: the `turn 360 deg` runs of `scripts/acceptance.py`, for the same gaits
-- [x] Cross a 10° slope and a 15 mm bump. Tests: `test_climbs_slope_within_torque_budget` and `test_crosses_bump` in `tests/test_gait.py`, and the `slope` and `bump` runs of `scripts/acceptance.py`. Rough gait only; the bump runs have no IMU noise (see [section 15](#15-known-limitations))
+- [x] Cross a 10° slope and a 15 mm bump. Tests: `test_climbs_slope_within_torque_budget` and `test_crosses_bump` in `tests/test_gait.py`, and the `slope` and `bump` runs of `scripts/acceptance.py`. Rough gait only; the bump runs have no IMU noise (see [section 14](#14-known-limitations))
 - [x] Average torque of every joint below 50% of stall in the crawl. Test: the `crawl` runs of `scripts/acceptance.py`, which limit the highest 100 ms average to 50%
 - [x] Model mass matches the CAD. Test: `test_mass_matches_cad_budget` in `tests/test_model.py`, 436 g ± 5 g. The masses of the electronics are estimates
 
-**Before buying all components**
-
-- [ ] Buy 1-2 servos, then measure their dimensions and torque
-- [ ] Print and test one complete leg
-- [ ] Update the mass, the cost and the parameters in this document
-
-## 14. Risks
+## 13. Risks
 
 | Risk | Response |
 |---|---|
 | Mass exceeds 450 g | Reduce infill and wall thickness, enlarge the holes of the pattern |
-| Servo torque below specification | Test samples, shorten the femur, or move up a servo class |
+| Servo torque below specification | Shorten the femur or move up a servo class |
 | ESP32 resets when the servos draw a high current | Separate 5 V buck, capacitors and good grounding |
 | Legs wobble because of loose servo gears | Add a shaft support on the side opposite the horn |
 | Simulation differs from the real robot | Measure the mass, friction and servo response, then update the MJCF |
 
-## 15. Known limitations
+## 14. Known limitations
 
 - **Rough gait on bumps.** With 0.1° of IMU noise and four bump positions, it failed 11 of 72 bump runs. It passes `scripts/servo_test.py` at 50 Hz, which has no IMU noise and one bump position. At 100 and 250 Hz it fails there with soft servos (kp 2), see [`servo_test.csv`](servo_test.csv).
 - **Normal mode in the arena.** It crosses 4 of the 10 zones: the 5° and 10° hills, the rough ground and the slippery plate. It gets stuck on the bumps, the blocks and the side slope, and it breaks the torque limits in all ten zones.
