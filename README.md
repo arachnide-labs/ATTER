@@ -29,13 +29,9 @@ ATTER has four identical legs with three joints each, driven by MG90S servos. Th
 
 ## Demo
 
-<div align="center">
+https://github.com/user-attachments/assets/81c04751-e2b9-40fe-90d5-c102cbfa6659
 
-<a href="robots/v1/docs/demo.mp4"><img src="robots/v1/docs/demo.jpg" alt="Play the demo video: ATTER crossing small blocks in the MuJoCo arena" width="640"></a>
-
-*Click to play (36 s, simulation, not sped up): trot, small blocks, 10° hill, two dashes and a jump*
-
-</div>
+*Simulation, 36 s, not sped up: trot, small blocks, 10° hill, two dashes and a jump*
 
 ## Specifications
 
