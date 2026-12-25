@@ -118,8 +118,25 @@ jump:
   settle: 25                # commands standing still before the gait takes over
   max_tilt: 3               # deg, no start above this
   pause: 2.0                # s between two jumps
+  still: 0.5                # s, stand still this long after a walk before the jump
   stall_time: 0.12          # s in a row at the stall torque; replaces the one below for the jump
   weak_stall_time: 0.15     # the same when a test weakens the servos
+
+# Dash: a jump along +x, turned for the other directions. SIMULATION ONLY as well.
+# From the angles, all feet move by shift (m) along the dash. The two feet on that side
+# are raised by rise (m), the two behind are lowered by it. max_tilt, pause and still of
+# the jump apply here too.
+dash:
+  phases:
+    - {femur: 48.8, knee: 23.0, shift: 0.0383, rise: 0.0053, move: 20, hold: 15}  # crouch
+    - {femur: 9.8, knee: 6.6, shift: -0.0201, rise: -0.0013, move: 4, hold: 0}    # push off
+    - {femur: 48.5, knee: -4.7, shift: 0.0048, rise: 0.0081, move: 2, hold: 0}    # pull the feet up
+    - {femur: 3.6, knee: 0.7, shift: 0.0173, rise: -0.0062, move: 1, hold: 0}     # reach for the ground
+    - {femur: 41.8, knee: 14.8, shift: 0.0227, rise: 0.0026, move: 2, hold: 3}    # give way while landing
+  recover: 9
+  settle: 25
+  stall_time: 0.15          # s in a row at the stall torque, for the dash only
+  weak_stall_time: 0.15
 
 # Highest load of any joint, as a share of the stall torque that is available in the test.
 # The peak is reported, but it is no limit.

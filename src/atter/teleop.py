@@ -24,7 +24,8 @@ ROUGH = "SHIFT"
 STOP = "SPACE"
 SLOW = "T"  # switches the slow mode on and off
 TERRAIN = "G"  # switches the terrain mode on and off
-JUMP = "J"  # one jump on the spot
+JUMP = "J"  # one jump on the spot, or a dash while one of DASHES is held
+DASHES = {key: MOVES[key][:2] for key in "WASD"}
 # Modes of the trot and the config section with their speed.
 MODES = {"normal": "trot_gait", "slow": "slow_gait", "terrain": "terrain_gait"}
 
@@ -59,8 +60,10 @@ class Teleop:
     It is for simulation only as well. SLOW leaves the terrain mode.
 
     JUMP makes one jump on the spot, for simulation only. The robot has to stand still
-    and level; otherwise notice gives the reason. Movement keys pressed or held during
-    the jump do nothing until they are pressed again, as after STOP.
+    and level; otherwise notice gives the reason. With W, A, S or D held it makes a dash
+    in that direction instead. A walking robot then stops first and puts its feet under
+    the body; STOP calls the dash off. Movement keys do nothing from the request until
+    the landing and have to be pressed again afterwards, as after STOP.
     """
 
     def __init__(self, config, dt):
@@ -77,8 +80,10 @@ class Teleop:
         self.rough = False
         self.message = ""  # why the gait rejected a step
         self.notice = ""  # why the last jump was refused
-        self.jump = None  # the jump that is running
-        self.jump_wanted = False
+        self.jump = None  # the jump or dash that is running
+        self.request = None  # direction of the jump or dash that has to start
+        self.accepted = False  # the request waits only for the feet
+        self.still = math.inf  # samples since the robot stands
         self.pause = 0  # samples until the next jump is allowed
         self.standing = True
         self.stopping = False  # the crawl has to stop after the present step
@@ -101,13 +106,19 @@ class Teleop:
         self.keys.add(key)
         if key == STOP:
             self.stopping = self.blocked = True
+            self.request = None
         elif key == SLOW:
             self.slow = self.terrain or not self.slow
             self.terrain = False
         elif key == TERRAIN:
             self.terrain = not self.terrain
         elif key == JUMP:
-            self.jump_wanted = True
+            held = [DASHES[k] for k in DASHES if k in self.keys]
+            if len(held) > 1:
+                self.notice = "hold only one of W, A, S and D for a dash"
+            else:
+                self.request = held[0] if held else (0, 0)
+                self.accepted = False
         elif key in MOVES and not self.blocked:
             self.message = self.notice = ""
 
@@ -124,30 +135,54 @@ class Teleop:
     def update(self, up):
         """Return the joint targets for the next sample; up comes from the IMU."""
         self.pause = max(0, self.pause - 1)
-        if self.jump_wanted:
-            self.jump_wanted = False
-            self.notice = self._jump_obstacle(up)
-            if not self.notice:
-                self.message = ""
-                self.jump = Jump(self.config, self.dt, self.gait.angles)
+        self.still = self.still + 1 if self.standing else 0
+        if self.request is not None:
+            self._start_jump(up)
         if self.jump:
             return self._jump()
-        command, rough = command_from_keys(set() if self.blocked else self.keys, self.config, self.wanted)
+        command, rough = command_from_keys(set() if self.blocked or self.jump_waiting else self.keys, self.config, self.wanted)
         if command.any() and rough != self.rough:
             command = self._change_gait(rough, command)
         return self._crawl(command, up) if self.rough else self._trot(command)
 
-    def _jump_obstacle(self, up):
-        """Why the robot cannot jump now, or an empty text."""
+    @property
+    def jump_waiting(self):
+        """Whether a jump or dash starts as soon as the robot stands ready for it."""
+        return self.request is not None and self.accepted
+
+    def _start_jump(self, up):
+        """Start the requested jump, refuse it, or let it wait until the robot is ready."""
+        self.notice = self._jump_obstacle(up, any(self.request) or self.accepted)
+        if not self.notice:
+            self.accepted = True
+            if self.standing and self.rough:
+                self._centre_feet()
+            if self.still * self.dt < self.config["jump"]["still"]:
+                return
+        direction, self.request = self.request, None
+        if not self.notice:
+            self.message = ""
+            self.jump = Jump(self.config, self.dt, self.gait.angles, direction)
+
+    def _centre_feet(self):
+        """Let the trot put the feet evenly under the body. The rough gait leaves the
+        body beside their centre, and a jump would then drift sideways."""
+        self.gait = TrotGait(self.config, self.dt, self.gait.angles, self.terrain)
+        self.gait.update([1e-6, 0, 0])  # a trot at rest does not step without a command
+        self.rough = self.stopping = self.standing = False
+        self.still = 0
+
+    def _jump_obstacle(self, up, may_wait):
+        """Why the robot cannot jump now, or an empty text. A dash may wait for the feet."""
         g = self.config["jump"]
         if self.jump:
             return "already jumping"
         if self.pause:
             return f"wait {self.pause * self.dt:.1f} s after the last jump"
-        if self.gait.command.any() or (self._moves() and not self.blocked):
+        if not may_wait and (self.gait.command.any() or (self._moves() and not self.blocked)):
             return "the robot is moving"
         if not self.standing:
-            return "the feet are still stepping"
+            return "" if may_wait else "the feet are still stepping"
         tilt = math.degrees(math.atan2(math.hypot(up[0], up[1]), up[2]))
         if tilt >= g["max_tilt"]:
             return f"tilted {tilt:.1f} deg, the limit is {g['max_tilt']} deg"

@@ -8,6 +8,7 @@ Usage: python scripts/teleop.py [--scene scene|slope|bump|arena] [--version v1]
   T          slow mode on / off
   G          terrain mode on / off: high steps for small obstacles, simulation only
   J          jump on the spot, only while standing still and level, simulation only
+  W/A/S/D+J  hold the direction and press J: dash that way, simulation only
   Mouse drag turns the camera, the wheel zooms, Esc closes the window.
 """
 import argparse
@@ -35,8 +36,8 @@ DRAG = 0.25  # deg of camera rotation per pixel
 GAIT_NAMES = {"normal": "trot"}  # names that differ between the teleop and the config
 RMS_TIME = 1.0  # s after a change of limits before the RMS counts
 SPEED_WINDOW = {False: 0.7, True: 3.2}  # s, one round of steps of the trot and the rough gait
-HELP = "W/S\nA/D\nQ/E\nShift\nT\nG\nJ\nSpace\nR\nMouse", (
-    "forward / backward\nleft / right\nturn\nrough gait (slope, bump)\nslow mode on / off\nterrain mode on / off (simulation only)\njump (simulation only)\nstop\nreset\ncamera, zoom"
+HELP = "W/S\nA/D\nQ/E\nShift\nT\nG\nJ\nW/A/S/D + J\nSpace\nR\nMouse", (
+    "forward / backward\nleft / right\nturn\nrough gait (slope, bump)\nslow mode on / off\nterrain mode on / off (simulation only)\njump (simulation only)\ndash (simulation only)\nstop\nreset\ncamera, zoom"
 )
 
 
@@ -70,7 +71,9 @@ class Simulation:
         self.torque = np.zeros(len(self.names))
         self.fell = False
         self.jumping = False
-        self.jump_height = None  # m, of the last jump
+        self.jump_height = None  # m, of the last jump or dash
+        self.dash = None  # direction in the world, only for a dash
+        self.dash_length = 0.0  # m
         self.average_limit = self.wanted_limit()
         self.limit_until = 0.0  # s, simulation time
         self.clear_load()
@@ -109,8 +112,15 @@ class Simulation:
             if jumping:
                 self.ground = heights.copy()
                 self.jump_height = 0.0
+                self.stall_limit = self.teleop.jump.stall_time
+                self.dash = None
+                if self.teleop.jump.dash:
+                    self.dash = self.data.body("base").xmat.reshape(3, 3)[:2, :2] @ self.teleop.jump.direction
+                    self.dash_start = self.data.qpos[:2].copy()
         if jumping:  # the lowest foot counts
             self.jump_height = max(self.jump_height, float((heights - self.ground).min()))
+            if self.dash is not None:
+                self.dash_length = float((self.data.qpos[:2] - self.dash_start) @ self.dash)
 
     def clear_load(self):
         """Start measuring the load again."""
@@ -146,7 +156,7 @@ class Simulation:
         limits = self.config["torque_limits"]
         timestep = self.model.opt.timestep
         if self.jumping:  # the jump has a stall limit only
-            return bool(self.stall_run * timestep > self.config["jump"]["stall_time"] + 1e-9)
+            return bool(self.stall_run * timestep > self.stall_limit + 1e-9)
         return bool(
             self.average > self.average_limit * self.available
             or self.stall_run * timestep > limits["stall_time"] + 1e-9
@@ -194,8 +204,12 @@ class Simulation:
                 f"RMS {self.rms() / self.available:.0%}")
         if self.jumping:
             load = (f"at stall {self.stall_run * self.model.opt.timestep:.2f} s "
-                    f"(limit {self.config['jump']['stall_time']} s)")
+                    f"(limit {self.stall_limit} s)")
         height = "none yet" if self.jump_height is None else f"{self.jump_height * 1000:.0f} mm"
+        if self.dash is not None:
+            height += f" high, {self.dash_length * 1000:.0f} mm far"
+        if self.teleop.jump_waiting:
+            state = "stopping for a dash" if any(self.teleop.request) else "getting ready to jump"
         rows = [
             ("State", f"{state}, {self.teleop.mode} gait{note}"),
             ("Speed", f"{speed * 1000:.0f} mm/s, {math.degrees(yaw_rate):+.0f} deg/s"),

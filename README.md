@@ -20,10 +20,10 @@ A quadruped spider robot, designed in Fusion and simulated in MuJoCo. Named afte
 pip install -e ".[dev]"
 python scripts/view.py     # open the MuJoCo viewer
 python scripts/walk.py     # trot forward; --help lists directions and gaits
-python scripts/teleop.py   # drive with the keyboard; T slow, G terrain and J jump (simulation only), hold Shift for rough
+python scripts/teleop.py   # drive with the keyboard; T slow, G terrain, J jump, W/A/S/D + J dash (simulation only), hold Shift for rough
 python scripts/teleop.py --scene arena  # bumps, hills, rough and slippery ground
 python scripts/run_arena.py             # try every arena zone in every mode
-python scripts/jump_test.py             # measure the jump with weaker and softer servos
+python scripts/jump_test.py             # measure the jump and the dash with weaker and softer servos
 pytest                     # check the model
 ```
 
