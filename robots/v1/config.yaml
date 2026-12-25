@@ -79,7 +79,7 @@ rough_gait:                 # replaces gait values on slopes and over bumps, up 
   travel_share: 0.5         # up, across, down
 
 trot_gait:                  # diagonal pairs, main gait; SIMULATION ONLY at this speed
-  speed: 0.12               # m/s, not tested on real servos
+  speed: 0.126              # m/s, not tested on real servos
   turn_rate: 0.90           # rad/s
   period: 0.70              # s, one step of all legs
   swing_share: 0.5          # of the period, at most 0.5 so that two feet stay down
