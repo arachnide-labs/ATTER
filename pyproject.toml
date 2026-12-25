@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "atter"
-version = "1.0.0.dev0"
+version = "1.0.0"
 description = "Control and simulation for the ATTER quadruped spider robot"
 readme = "README.md"
 requires-python = ">=3.11"
