@@ -1,10 +1,43 @@
+<div align="center">
+
 # ATTER
 
-A quadruped spider robot, designed in Fusion and simulated in MuJoCo. Named after "attercop", an old English word for spider.
+A 3D-printable quadruped spider robot, designed in Fusion and simulated in MuJoCo.
 
-![ATTER v1 standing in MuJoCo](robots/v1/docs/stand.png)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![MuJoCo 4.2+](https://img.shields.io/badge/MuJoCo-4.2%2B-6A3FB5)](https://mujoco.org)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue)](LICENSE)
 
-**Status:** v1.0.0 is in simulation. It trots on flat ground at a command of 12.6 cm/s, which gives a real speed of 11.9 cm/s at kp 5 and 100% torque (simulation only until the servos are tested), or at a command of 8 cm/s in slow mode, climbs a 10 degree slope and crosses a 15 mm bump, although the bump overloads the servos briefly; no physical robot has been built. Commands of 13 cm/s and more fail the tests: the switch to terrain mode takes too long, and from 13.5 cm/s mode switches also break the torque criterion.
+[Demo](#demo) •
+[Specifications](#specifications) •
+[Quick start](#quick-start) •
+[Controls](#controls) •
+[Results](#results) •
+[Limitations](#limitations) •
+[Repository layout](#repository-layout) •
+[License](#license)
+
+---
+
+<img src="robots/v1/docs/stand.png" alt="ATTER v1 standing in MuJoCo" width="640">
+
+*ATTER v1 standing in MuJoCo*
+
+</div>
+
+ATTER has four identical legs with three joints each, driven by MG90S servos. The name comes from "attercop", an old English word for spider. Version 1 exists only in simulation: it walks, jumps and dashes in MuJoCo, and no physical robot has been built.
+
+## Demo
+
+<div align="center">
+
+<a href="robots/v1/docs/demo.mp4"><img src="robots/v1/docs/demo.jpg" alt="Play the demo video: ATTER crossing small blocks in the MuJoCo arena" width="640"></a>
+
+*Click to play (36 s, simulation, not sped up): trot, small blocks, 10° hill, two dashes and a jump*
+
+</div>
+
+## Specifications
 
 | | v1 |
 |---|---|
@@ -12,33 +45,83 @@ A quadruped spider robot, designed in Fusion and simulated in MuJoCo. Named afte
 | Servo | MG90S |
 | Standing size | 203 × 203 × 85 mm |
 | Mass | about 436 g (CAD plus estimated electronics) |
-| Controller | ESP32 |
+| Controller | ESP32 (planned) |
+
+The [design specification](robots/v1/docs/spec.md) has the full details.
 
 ## Quick start
 
+You need Python 3.11 or newer.
+
 ```bash
+git clone https://github.com/arachnide-labs/ATTER.git
+cd ATTER
+python -m venv .venv
+source .venv/bin/activate       # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-python scripts/view.py     # open the MuJoCo viewer
-python scripts/walk.py     # trot forward; --help lists directions and gaits
-python scripts/teleop.py   # drive with the keyboard; T slow, G terrain, J jump, W/A/S/D + J dash (simulation only), hold Shift for rough
-python scripts/teleop.py --scene arena  # bumps, hills, rough and slippery ground
-python scripts/run_arena.py             # try every arena zone in every mode
-python scripts/jump_test.py             # measure the jump and the dash with weaker and softer servos
-pytest                     # check the model
+
+python scripts/teleop.py                 # drive with the keyboard
+python scripts/teleop.py --scene arena   # bumps, hills, rough and slippery ground
+python scripts/walk.py                   # watch the trot; --help lists directions and gaits
+pytest                                   # run the tests
 ```
 
-## Layout
+## Controls
+
+Keys in `scripts/teleop.py`:
+
+| Key | Action |
+|---|---|
+| W / S | Forward / backward |
+| A / D | Left / right |
+| Q / E | Turn left / right |
+| T | Slow mode on / off |
+| G | Terrain mode on / off, for small obstacles |
+| Shift (hold) | Rough gait, for slopes and bumps up to 15 mm |
+| J | Jump on the spot |
+| W, A, S or D (hold) + J | Dash in that direction |
+| Space | Stop |
+| R | Reset |
+| Mouse drag / wheel | Turn the camera / zoom |
+| Esc | Close the window |
+
+## Results
+
+All results come from simulation, at 50 servo commands per second, position gain kp 5 and full servo torque. The speeds are steady speeds on flat ground.
+
+| Mode | Commanded speed | Real speed |
+|---|---|---|
+| Normal | 12.6 cm/s | 11.9 cm/s |
+| Slow | 8 cm/s | 7.6 cm/s |
+| Terrain | 4 cm/s | 3.9 cm/s |
+| Rough | 1 cm/s | 0.98 cm/s |
+
+`scripts/jump_test.py` makes five jumps in a row and reports the worst one:
+
+| Move | Height of the lowest foot | Distance |
+|---|---|---|
+| Jump on the spot | 30.1 mm | |
+| Dash, worst of four directions | 18.0 mm | 71.7 mm |
+
+## Limitations
+
+- The real servos are untested. Servo gains, friction and the masses of the electronics are estimates.
+- The rough gait is not reliable on bumps: with 0.1° of IMU noise it failed 11 of 72 bump runs.
+- Normal mode is for flat ground. It crosses 4 of the 10 arena zones and exceeds the torque limits there.
+- The simulated landing forces depend on the stiffness of the floor and do not predict real forces.
+
+The specification lists [all known limitations](robots/v1/docs/spec.md#15-known-limitations).
+
+## Repository layout
 
 ```text
-src/atter/        shared control code
-scripts/          model generator and viewer
-tests/            model checks
-robots/v1/        config, CAD, MJCF and spec for version 1
+src/atter/        kinematics, gaits, jump and teleop logic, shared by all versions
+scripts/          simulation, measurements and model generators
+tests/            automated tests
+robots/v1/        config, CAD, MJCF models and documentation of version 1
 ```
 
-`robots/v1/config.yaml` is the source of truth for the simulated robot. After editing it, run `python scripts/build_mjcf.py`. The arena comes from `python scripts/build_arena.py`.
-
-The full design specification is in [robots/v1/docs/spec.md](robots/v1/docs/spec.md) (in Indonesian).
+[`robots/v1/config.yaml`](robots/v1/config.yaml) is the source of truth for the simulated robot. After editing it, run `python scripts/build_mjcf.py`.
 
 ## License
 

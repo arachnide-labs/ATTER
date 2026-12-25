@@ -7,9 +7,9 @@ name = "atter"
 version = "1.0.0.dev0"
 description = "Control and simulation for the ATTER quadruped spider robot"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { file = "LICENSE" }
-dependencies = ["mujoco>=3.3", "glfw", "numpy", "pyyaml"]
+dependencies = ["mujoco>=4.2,<5", "glfw", "numpy", "pyyaml"]
 
 [project.optional-dependencies]
 dev = ["pytest"]

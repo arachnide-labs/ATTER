@@ -1,400 +1,431 @@
-# ATTER v1.0.0: Spesifikasi Desain
+# ATTER v1.0.0: Design Specification
 
 > A quadruped spider robot. Named after "attercop", an old English word for spider.
 
 | | |
 |---|---|
-| Organisasi | `arachnide-labs` |
-| Versi | 1.0.0 (hemat budget) |
-| Status | CAD robot lengkap selesai (file Fusion `ATTER_v1.0.0`). Model MuJoCo sudah berdiri stabil, belum berjalan. Belum ada pengukuran fisik |
-| Tanggal | 24 Desember 2026 |
+| Organisation | `arachnide-labs` |
+| Version | 1.0.0 (low budget) |
+| Status | Simulation only. The CAD of the whole robot is finished (Fusion file `ATTER_v1.0.0`). The MuJoCo model walks, jumps on the spot and dashes. No physical robot has been built and nothing has been measured on real parts |
+| Date | 25 December 2026 |
 | CAD | Autodesk Fusion |
-| Simulasi | MuJoCo |
+| Simulation | MuJoCo |
 
-Semua dimensi dan massa di dokumen ini adalah target awal. Angka bertanda **(est.)** adalah perkiraan yang harus diganti dengan hasil ukur atau hasil CAD.
+All dimensions and masses in this document are initial targets. Numbers marked **(est.)** are estimates, to be replaced by measurements or CAD results.
 
-## 1. Tujuan
+## 1. Goals
 
-ATTER v1.0.0 adalah robot berkaki empat yang murah, bisa dicetak 3D, dan bisa bergerak ke segala arah.
+ATTER v1.0.0 is a cheap, 3D-printable four-legged robot that can move in every direction.
 
-**Harus bisa**
+**Works in simulation**
 
-- Maju, mundur, geser kiri, geser kanan, dan jalan diagonal
-- Berputar di tempat
-- Mengatur tinggi dan kemiringan bodi
-- Berjalan di permukaan datar, tanjakan 10°, dan tonjolan sampai 15 mm
-- Menjaga bodi tetap datar dengan bantuan IMU
+- Walk forward, backward, left, right and diagonally
+- Turn in place
+- Walk on flat ground, up a 10° slope and over bumps up to 15 mm. Only the rough gait keeps the torque limits on the slope and crosses the 15 mm bump
+- Shift the body uphill on a slope, using the IMU
+- Jump on the spot and dash in four directions, for simulation only
 
-**Tidak termasuk v1.0.0**
+**Planned, not implemented yet**
 
-- Tangga, lompat, dan lari
-- Sensor kontak kaki
-- Kamera dan navigasi otonom
-- Kebijakan gerak berbasis reinforcement learning
+- Set the height and the tilt of the body on command
+- Keep the body level with the help of the IMU. On a slope the body now stays parallel to the ground
 
-## 2. Konsep desain
+**Not part of v1.0.0**
 
-- **Bodi segi delapan simetris.** Empat kaki dipasang di sisi diagonal (45°, 135°, 225°, 315°), jadi semua arah gerak setara.
-- **Empat kaki identik.** Satu desain kaki dicetak empat kali. Suku cadang juga cukup satu jenis.
-- **Gaya gothic yang fungsional.** Pelat atas memakai pola *rose window*. Tibia melengkung dan meruncing seperti lengkungan katedral. Lubang pola sekaligus mengurangi massa.
-- **Warna:** hitam matte dengan aksen ungu.
+- Stairs and running
+- Foot contact sensors
+- Camera and autonomous navigation
+- Motion policies based on reinforcement learning
 
-## 3. Ringkasan spesifikasi
+## 2. Design concept
 
-| Parameter | Nilai |
+- **Symmetric octagonal body.** The four legs sit on the diagonal sides (45°, 135°, 225°, 315°), so all directions of travel are equivalent.
+- **Four identical legs.** One leg design is printed four times, and one set of spare parts fits every leg.
+- **Functional gothic style.** The top plate has a *rose window* pattern. The tibia curves and tapers like a cathedral arch. The holes of the pattern also reduce the mass.
+- **Colour:** matte black with purple accents.
+
+## 3. Specification summary
+
+| Parameter | Value |
 |---|---|
-| Jumlah kaki | 4 |
-| Sendi per kaki | 3 (coxa, femur, tibia) |
-| Total aktuator | 12 |
-| Ukuran saat berdiri (P × L × T) | 203 × 203 × 85 mm |
-| Lebar bodi (sisi ke sisi) | 116 mm |
-| Jarak pusat bodi ke telapak | 133 mm |
-| Jarak antar telapak bersebelahan | 188 mm |
-| Tinggi sumbu femur saat berdiri | 45 mm |
-| Jarak bebas perut ke lantai | 32 mm (hasil CAD) |
-| Massa target | maksimal 450 g |
-| Kecepatan target (crawl) | 5 cm/s |
-| Waktu operasi | 20-30 menit (est.) |
-| Kontrol | WiFi atau Bluetooth lewat ESP32 |
+| Number of legs | 4 |
+| Joints per leg | 3 (coxa, femur, tibia) |
+| Total actuators | 12 |
+| Standing size (L × W × H) | 203 × 203 × 85 mm |
+| Body width (side to side) | 116 mm |
+| Body centre to foot | 133 mm |
+| Distance between neighbouring feet | 188 mm |
+| Height of the femur axis when standing | 45 mm |
+| Belly clearance to the floor | 32 mm (from CAD) |
+| Target mass | at most 450 g |
+| Walking speed (trot, simulation) | 12.6 cm/s commanded, 11.9 cm/s real |
+| Operating time | 20-30 minutes (est.) |
+| Control | WiFi or Bluetooth through the ESP32 |
 
-## 4. Geometri kaki
+## 4. Leg geometry
 
-| Link | Panjang | Definisi |
+| Link | Length | Definition |
 |---|---|---|
-| Coxa | 28 mm | Sumbu yaw ke sumbu femur |
-| Femur | 45 mm | Sumbu femur ke sumbu tibia |
-| Tibia | 70 mm | Sumbu tibia ke ujung telapak |
+| Coxa | 28 mm | Yaw axis to femur axis |
+| Femur | 45 mm | Femur axis to tibia axis |
+| Tibia | 70 mm | Tibia axis to the tip of the foot |
 
-**Postur netral**
+**Neutral pose**
 
-- Femur naik 30° dari horizontal
-- Tibia miring keluar 15° dari vertikal
-- Sudut dalam lutut 75°
-- Jarak horizontal sumbu femur ke telapak: 57 mm
+- Femur raised 30° from horizontal
+- Tibia tilted outward 15° from vertical
+- Interior knee angle 75°
+- Horizontal distance from the femur axis to the foot: 57 mm
 
-**Rentang sendi awal**
+**Initial joint ranges**
 
-| Sendi | Rentang | Alasan |
+| Joint | Range | Reason |
 |---|---|---|
-| Coxa (yaw) | -35° s.d. +35° | Langkah ±25 mm membutuhkan sekitar ±16° |
-| Femur (pitch) | -20° s.d. +75° | Angkat kaki 30 mm membutuhkan sekitar 69° |
-| Lutut (sudut dalam) | 45° s.d. 130° | Rentang kerja yang dihitung sekitar 56° s.d. 101° |
+| Coxa (yaw) | -35° to +35° | A stride of ±25 mm needs about ±16° |
+| Femur (pitch) | -20° to +75° | Lifting a foot 30 mm needs about 69° |
+| Knee (interior angle) | 45° to 130° | The calculated working range is about 56° to 101° |
 
-Pasang horn servo pada posisi netral supaya rentang gerak tersedia di kedua arah.
+Mount the servo horns at the neutral position, so that the joints can move both ways.
 
-## 5. Aktuator
+## 5. Actuators
 
-Servo acuan: **MG90S full metal gear**.
+Reference servo: **MG90S full metal gear**.
 
-| Parameter | Nilai |
+| Parameter | Value |
 |---|---|
-| Tegangan | 4,8-6 V |
-| Torsi stall | 1,8 kg·cm (4,8 V), 2,2 kg·cm (6 V) |
-| Kecepatan tanpa beban | 0,08 s/60° (6 V) |
-| Arus saat bergerak | 100-250 mA |
-| Arus stall | sekitar 700-860 mA, tergantung datasheet |
-| Dimensi bodi | 22,8 × 12,2 × 28,5 mm |
-| Massa | 13,4 g |
+| Voltage | 4.8-6 V |
+| Stall torque | 1.8 kg·cm (4.8 V), 2.2 kg·cm (6 V) |
+| No-load speed | 0.08 s/60° (6 V) |
+| Current while moving | 100-250 mA |
+| Stall current | about 700-860 mA, depending on the datasheet |
+| Body dimensions | 22.8 × 12.2 × 28.5 mm |
+| Mass | 13.4 g |
 
-Kualitas MG90S di pasaran bervariasi. Ukur dimensi dan torsi unit yang dibeli sebelum mengunci CAD.
+The quality of MG90S servos on the market varies. Measure the dimensions and the torque of the purchased units before freezing the CAD.
 
-### Beban torsi femur
+### Femur torque load
 
-Rumus: `torsi = (massa / jumlah kaki menapak) × 5,7 cm`
+Formula: `torque = (mass / number of feet on the ground) × 5.7 cm`
 
-| Massa robot | 3 kaki menapak | 2 kaki menapak |
+| Robot mass | 3 feet on the ground | 2 feet on the ground |
 |---|---|---|
-| 400 g | 0,76 kg·cm (35%) | 1,14 kg·cm (52%) |
-| **450 g** | **0,86 kg·cm (39%)** | **1,28 kg·cm (58%)** |
-| 500 g | 0,95 kg·cm (43%) | 1,43 kg·cm (65%) |
+| 400 g | 0.76 kg·cm (35%) | 1.14 kg·cm (52%) |
+| **450 g** | **0.86 kg·cm (39%)** | **1.28 kg·cm (58%)** |
+| 500 g | 0.95 kg·cm (43%) | 1.43 kg·cm (65%) |
 
-Persentase dihitung terhadap torsi stall 2,2 kg·cm. Rumus ini statis dan menganggap beban terbagi rata, jadi beban nyata saat berjalan bisa lebih tinggi. Karena itu crawl menjadi gait utama.
+The percentages are shares of the stall torque of 2.2 kg·cm. The formula is static and assumes an evenly shared load, so the real load while walking can be higher. The simulation checks the load of the moving robot against the torque limits in [section 10](#10-parameters-for-mujoco).
 
-## 6. Anggaran massa
+## 6. Mass budget
 
-| Bagian | Massa |
+| Part | Mass |
 |---|---|
-| 12 servo MG90S | 160,8 g |
-| Komponen cetak 3D | 123 g (CAD, dihitung padat) |
-| Baterai 2S 1000 mAh | 60 g (est.) |
-| 2 UBEC | 22 g (est.) |
-| Buck converter 5 V | 3 g (est.) |
+| 12 MG90S servos | 160.8 g |
+| 3D-printed parts | 123 g (CAD, calculated as solid) |
+| 2S 1000 mAh battery | 60 g (est.) |
+| 2 UBECs | 22 g (est.) |
+| 5 V buck converter | 3 g (est.) |
 | ESP32 | 10 g (est.) |
 | MPU6050 | 2 g (est.) |
-| Kabel dan konektor | 35 g (est.) |
-| Baut dan insert | 20 g (est.) |
-| **Total** | **sekitar 436 g** |
+| Cables and connectors | 35 g (est.) |
+| Screws and inserts | 20 g (est.) |
+| **Total** | **about 436 g** |
 
-Cadangan terhadap batas 450 g hanya sekitar 14 g. Kalau CAD melebihi target, kurangi massa cetakan terlebih dahulu.
+The margin to the 450 g limit is only about 14 g. If the CAD exceeds the target, reduce the mass of the printed parts first.
 
-## 7. Elektronik
+## 7. Electronics
 
-| Komponen | Fungsi |
+| Component | Function |
 |---|---|
-| ESP32 DevKit V1 Type-C (sudah ada) | Inverse kinematics, gait, komunikasi, dan 12 kanal PWM servo (LEDC) |
-| MPU6050 (GY-521) | Roll dan pitch bodi |
-| 2 UBEC 3 A (maks. 5 A), output 6 V | Daya servo, masing-masing untuk 2 kaki |
-| Buck converter 5 V | Daya ESP32, terpisah dari servo |
-| LiPo 2S 7,4 V 1000 mAh, minimal 20C, **maksimal 72 × 35 × 17 mm** | Sumber daya |
-| Saklar dan sekring | Pemutus daya utama |
+| ESP32 DevKit V1 Type-C (already owned) | Inverse kinematics, gait, communication and 12 servo PWM channels (LEDC) |
+| MPU6050 (GY-521) | Body roll and pitch |
+| 2 UBECs, 3 A (max. 5 A), 6 V output | Servo power, each for 2 legs |
+| 5 V buck converter | ESP32 power, separate from the servos |
+| LiPo 2S 7.4 V 1000 mAh, at least 20C, **at most 72 × 35 × 17 mm** | Power source |
+| Switch and fuse | Main power cut-off |
 
-### Distribusi daya
+### Power distribution
 
 ```text
-LiPo 2S -> sekring -> saklar -+-> UBEC A (6 V) -> servo kaki 1 dan 2
-                              +-> UBEC B (6 V) -> servo kaki 3 dan 4
-                              +-> buck 5 V -----> ESP32 -> 3,3 V -> MPU6050
+LiPo 2S -> fuse -> switch -+-> UBEC A (6 V) -> servos of legs 1 and 2
+                           +-> UBEC B (6 V) -> servos of legs 3 and 4
+                           +-> 5 V buck -----> ESP32 -> 3.3 V -> MPU6050
 ```
 
-### Anggaran arus servo
+### Servo current budget
 
-| Kondisi | Per UBEC (6 servo) | Total (12 servo) |
+| Condition | Per UBEC (6 servos) | Total (12 servos) |
 |---|---|---|
-| Bergerak normal | 0,6-1,5 A | 1,2-3,0 A |
-| Semua stall (0,7 A per servo) | 4,2 A | 8,4 A |
+| Normal motion | 0.6-1.5 A | 1.2-3.0 A |
+| All stalled (0.7 A per servo) | 4.2 A | 8.4 A |
 
-### Aturan kabel
+### Wiring rules
 
-- **Jangan menyambungkan output kedua UBEC.** Buat dua jalur 6 V terpisah di papan distribusi.
-- Sinyal PWM servo langsung dari pin ESP32 (3,3 V). Uji dengan satu servo sebelum merakit semuanya.
-- Sambungkan semua ground menjadi satu.
-- Jangan memberi daya servo dari pin ESP32.
-- Pasang kapasitor sekitar 1000 µF di setiap jalur 6 V.
+- **Do not connect the outputs of the two UBECs.** Make two separate 6 V rails on the distribution board.
+- The servo PWM signals come directly from the ESP32 pins (3.3 V). Test with one servo before assembling everything.
+- Connect all grounds together.
+- Do not power servos from the ESP32 pins.
+- Put a capacitor of about 1000 µF on each 6 V rail.
 
-### Pin ESP32
+### ESP32 pins
 
-| Kaki | Coxa | Femur | Tibia | Jalur daya |
+| Leg | Coxa | Femur | Tibia | Power rail |
 |---|---|---|---|---|
 | 1 (45°) | GPIO 13 | GPIO 27 | GPIO 26 | UBEC A |
 | 2 (135°) | GPIO 25 | GPIO 33 | GPIO 32 | UBEC A |
 | 3 (225°) | GPIO 23 | GPIO 19 | GPIO 18 | UBEC B |
 | 4 (315°) | GPIO 17 | GPIO 16 | GPIO 4 | UBEC B |
 
-| Pin | Fungsi |
+| Pin | Function |
 |---|---|
-| GPIO 21 | I2C SDA (MPU6050, alamat `0x68`) |
+| GPIO 21 | I2C SDA (MPU6050, address `0x68`) |
 | GPIO 22 | I2C SCL |
-| GPIO 34 | Pembacaan tegangan baterai lewat pembagi tegangan |
+| GPIO 34 | Battery voltage reading through a voltage divider |
 
-Pin strapping (0, 2, 5, 12, 15) dan GPIO 14 sengaja tidak dipakai, supaya servo tidak bergerak liar atau mengganggu proses boot. Cocokkan nomor pin dengan label di board sebelum menyolder.
+The strapping pins (0, 2, 5, 12, 15) and GPIO 14 are left unused on purpose, so that the servos do not move erratically or disturb the boot process. Check the pin numbers against the labels on the board before soldering.
 
-### Keselamatan baterai
+### Battery safety
 
-- Hentikan robot saat baterai mencapai 7,0 V (3,5 V per sel).
-- Isi daya hanya dengan balance charger, di permukaan tahan api, dan selalu diawasi.
-- Jangan memakai baterai yang menggembung, bocor, atau penyok.
+- Stop the robot when the battery reaches 7.0 V (3.5 V per cell).
+- Charge only with a balance charger, on a fireproof surface, and always under supervision.
+- Do not use a battery that is swollen, leaking or dented.
 
-## 8. Komponen cetak
+## 8. Printed parts
 
-| Komponen | Jumlah | Material |
+| Part | Quantity | Material |
 |---|---|---|
-| `Body_Upper`: dudukan servo coxa dan elektronik | 1 | PETG |
-| `Body_Lower`: pasak coxa dan rangka baterai | 1 | PETG |
-| `Battery_Door`: pintu baterai di bawah | 1 | PETG |
-| `Rose_Cover`: tutup *rose window* | 1 | PETG |
+| `Body_Upper`: mount for the coxa servos and the electronics | 1 | PETG |
+| `Body_Lower`: coxa pegs and battery frame | 1 | PETG |
+| `Battery_Door`: battery door at the bottom | 1 | PETG |
+| `Rose_Cover`: *rose window* cover | 1 | PETG |
 | Coxa | 4 | PETG |
-| Femur luar (sisi horn) | 4 | PETG |
-| Femur dalam (sisi pivot, dengan jembatan) | 4 | PETG |
+| Outer femur (horn side) | 4 | PETG |
+| Inner femur (pivot side, with the bridge) | 4 | PETG |
 | Tibia | 4 | PETG |
-| Telapak kaki | 4 | PETG, dilapisi karet atau heat shrink supaya tidak licin |
+| Foot | 4 | PETG, covered with rubber or heat shrink against slipping |
 
-**Pengaturan cetak awal**
+**Initial print settings**
 
-- Layer 0,2 mm, 3-4 perimeter, infill 20-30%
-- Clearance kantong servo 0,3 mm per sisi, diverifikasi dengan cetakan uji
-- Arah layer femur dan tibia sejajar panjang link, supaya tidak patah di antara layer
+- Layer 0.2 mm, 3-4 perimeters, infill 20-30%
+- Servo pocket clearance 0.3 mm per side, verified with a test print
+- Layers of the femur and the tibia parallel to the length of the link, so that they do not break between layers
 
-### Massa hasil CAD per kaki
+### Mass per leg from CAD
 
-Volume dari Fusion, dihitung sebagai PETG padat 1,27 g/cm³.
+Volumes from Fusion, calculated as solid PETG of 1.27 g/cm³.
 
-| Komponen | Volume | Massa |
+| Part | Volume | Mass |
 |---|---|---|
-| Coxa | 5,12 cm³ | 6,5 g |
-| Femur luar | 1,72 cm³ | 2,2 g |
-| Femur dalam | 2,95 cm³ | 3,8 g |
-| Tibia | 4,65 cm³ | 5,9 g |
-| Telapak | 0,42 cm³ | 0,5 g |
-| **Total per kaki** | **14,87 cm³** | **18,9 g** |
+| Coxa | 5.12 cm³ | 6.5 g |
+| Outer femur | 1.72 cm³ | 2.2 g |
+| Inner femur | 2.95 cm³ | 3.8 g |
+| Tibia | 4.65 cm³ | 5.9 g |
+| Foot | 0.42 cm³ | 0.5 g |
+| **Total per leg** | **14.87 cm³** | **18.9 g** |
 
-Empat kaki memakai sekitar 76 g.
+Four legs use about 76 g.
 
-### Massa hasil CAD bodi
+### Body mass from CAD
 
-| Komponen | Massa |
+| Part | Mass |
 |---|---|
-| `Body_Upper` | 16,5 g |
-| `Body_Lower` | 13,4 g |
-| `Battery_Door` | 4,4 g |
-| `Rose_Cover` | 12,9 g |
-| **Total bodi** | **47,2 g** |
+| `Body_Upper` | 16.5 g |
+| `Body_Lower` | 13.4 g |
+| `Battery_Door` | 4.4 g |
+| `Rose_Cover` | 12.9 g |
+| **Total body** | **47.2 g** |
 
-Total cetakan robot: 123 g dari anggaran 125 g.
+Total printed mass of the robot: 123 g of a 125 g budget.
 
-## 9. Parameter untuk Fusion
+## 9. Parameters for Fusion
 
-Parameter utama di `ATTER_v1.0.0`:
+Main parameters in `ATTER_v1.0.0`:
 
-| Nama | Nilai (mm) | Keterangan |
+| Name | Value (mm) | Description |
 |---|---|---|
-| `coxa_len` | 28 | Sumbu yaw ke sumbu femur |
-| `femur_len` | 45 | Sumbu femur ke sumbu tibia |
-| `tibia_len` | 70 | Sumbu tibia ke telapak |
-| `servo_l`, `servo_w`, `servo_h` | 22.8, 12.2, 28.5 | Ukur dari servo asli |
-| `servo_shaft_off` | 5.9 | Pusat poros ke ujung terdekat bodi servo, ukur |
-| `servo_tab_l`, `servo_tab_z` | 32.5, 15.9 | Panjang dan tinggi telinga servo, ukur |
-| `horn_z`, `horn_arm`, `horn_w`, `horn_t` | 27.2, 17, 5.8, 1.6 | Posisi dan ukuran horn, ukur |
-| `servo_clear` | 0.3 | Clearance per sisi |
-| `wall` | 2.0 | Tebal dinding dudukan servo |
-| `plate_t` | 3.2 | Tebal pelat horn |
+| `coxa_len` | 28 | Yaw axis to femur axis |
+| `femur_len` | 45 | Femur axis to tibia axis |
+| `tibia_len` | 70 | Tibia axis to foot |
+| `servo_l`, `servo_w`, `servo_h` | 22.8, 12.2, 28.5 | Measure on the real servo |
+| `servo_shaft_off` | 5.9 | Shaft centre to the nearest end of the servo body, measure |
+| `servo_tab_l`, `servo_tab_z` | 32.5, 15.9 | Length and height of the servo tabs, measure |
+| `horn_z`, `horn_arm`, `horn_w`, `horn_t` | 27.2, 17, 5.8, 1.6 | Position and size of the horn, measure |
+| `servo_clear` | 0.3 | Clearance per side |
+| `wall` | 2.0 | Wall thickness of the servo mounts |
+| `plate_t` | 3.2 | Thickness of the horn plate |
 
-Bodi: lebar 116 mm, sumbu coxa di radius 48 mm, pelat atas dan bawah 2,4 mm, tutup dan pintu baterai 1,6 mm. Nilai bodi ini belum menjadi parameter di Fusion.
+Body: width 116 mm, coxa axes at a radius of 48 mm, top and bottom plates 2.4 mm, cover and battery door 1.6 mm. These body values are not Fusion parameters yet.
 
-Mengubah nilai di dialog *Change Parameters* tidak otomatis mengubah bentuk. `atter_leg.py` hanya berisi bentuk dasar. Perampingan dan sendi ada di file Fusion, belum di skrip.
+Changing a value in the *Change Parameters* dialog does not change the shape automatically. `atter_leg.py` contains only the basic shape. The slimming and the joints are in the Fusion file, not in the script yet.
 
-**Keputusan dari CAD**
+**Decisions from CAD**
 
-- Servo coxa dipasang terbalik, poros menghadap ke bawah. Kalau dipasang tegak, bagian bawahnya hanya sekitar 6 mm dari lantai.
-- Femur dibuat dua pelat yang disatukan sekrup M2, supaya bisa dirakit mengapit servo.
-- Setiap sendi ditopang di dua sisi. Femur dan tibia: horn servo dan pivot M3. Coxa: horn servo di atas dan lubang bearing 6,3 mm di bawah.
-- **Pasak 6 mm di `Body_Lower` masuk ke lubang bawah tiap coxa.** Jangan dihilangkan, karena pasak ini menahan beban tekuk kaki bersama poros servo.
-- Lebar bodi naik dari 110 ke 116 mm, supaya pelat punya tepi yang cukup di luar servo coxa.
-- Servo coxa sejajar sisi bodi, sehingga bagian tengah kosong untuk baterai dan ESP32.
-- Baterai dilepas lewat pintu bawah. Port USB ESP32 bisa dicapai dari depan atau belakang.
-- Arah depan robot berada di antara kaki 1 dan kaki 4.
-- Titik berat berada di tengah robot, sekitar 54 mm dari lantai (perkiraan, belum termasuk kabel dan baut).
-- Uji satu kaki: 54 pose. Uji robot lengkap: 36 pose seragam dan 43 pose acak dengan sudut berbeda di tiap kaki. Semuanya tanpa tabrakan, dan urutan perakitan bebas halangan.
-- Batas lutut +45° menyisakan celah sekitar 1-1,5 mm ke jembatan femur. Pada +52° tibia sudah membentur, jadi jangan diperlebar.
-- Langkah ke arah dalam dibatasi 15 mm, supaya kaki yang sedang diangkat tidak melewati batas lutut.
-- Celah baterai ke coxa hanya 0,6 mm. Pilih baterai yang lebih tipis dari 17 mm kalau ada.
+- The coxa servos are mounted upside down, with the shaft facing down. Mounted upright, their underside would be only about 6 mm above the floor.
+- The femur consists of two plates joined by M2 screws, so that it can be assembled around the servo.
+- Every joint is supported on two sides. Femur and tibia: servo horn and M3 pivot. Coxa: servo horn at the top and a 6.3 mm bearing hole at the bottom.
+- **A 6 mm peg on `Body_Lower` fits into the bottom hole of each coxa.** Do not remove it, because this peg carries the bending load of the leg together with the servo shaft.
+- The body width grew from 110 to 116 mm, to give the plate enough edge outside the coxa servos.
+- The coxa servos are parallel to the sides of the body, which leaves the centre free for the battery and the ESP32.
+- The battery is removed through the bottom door. The USB port of the ESP32 can be reached from the front or the back.
+- The front of the robot is between leg 1 and leg 4.
+- The centre of mass is in the middle of the robot, about 54 mm above the floor (estimate, without cables and screws).
+- Test of one leg: 54 poses. Test of the whole robot: 36 uniform poses and 43 random poses with different angles in each leg. None of them had a collision, and the assembly sequence is free of obstructions.
+- The knee limit of +45° leaves a gap of about 1-1.5 mm to the femur bridge. At +52° the tibia already collides, so do not widen the range.
+- The inward stride is limited to 15 mm, so that a lifted leg does not exceed the knee limit.
+- The gap between the battery and the coxa is only 0.6 mm. Choose a battery thinner than 17 mm if there is one.
 
-**Urutan perakitan**
+**Assembly sequence**
 
-1. Pasang horn ke coxa dan femur, lalu servo femur dan tibia ke dudukannya.
-2. Rakit femur dalam, pivot M3, lalu femur luar.
-3. Masukkan servo coxa ke `Body_Upper` dari atas, lalu kencangkan.
-4. Set semua servo ke posisi tengah, lalu pasang keempat kaki ke servo coxa.
-5. Pasang `Body_Lower` dari bawah sampai keempat pasaknya masuk ke coxa.
-6. Pasang elektronik, `Rose_Cover`, baterai, lalu `Battery_Door`.
+1. Attach the horns to the coxa and the femur, then the femur and tibia servos to their mounts.
+2. Assemble the inner femur, the M3 pivot, then the outer femur.
+3. Insert the coxa servos into `Body_Upper` from above, then tighten them.
+4. Set all servos to the centre position, then attach the four legs to the coxa servos.
+5. Fit `Body_Lower` from below until its four pegs enter the coxae.
+6. Install the electronics, `Rose_Cover`, the battery, then `Battery_Door`.
 
-**Belum ditempatkan di CAD:** sekring, saklar, kapasitor, papan distribusi daya, dan jalur kabel.
+**Not placed in CAD yet:** fuse, switch, capacitors, power distribution board and cable routes.
 
-**Arah sendi di Fusion**
+**Joint directions in Fusion**
 
-Nama sendi memakai awalan kaki `L1` sampai `L4`, misalnya `L1_J1_Coxa`.
+The joint names start with the leg, `L1` to `L4`, for example `L1_J1_Coxa`.
 
-| Sendi | Rentang | Netral | Arah positif |
+| Joint | Range | Neutral | Positive direction |
 |---|---|---|---|
-| `J1_Coxa` | -35° s.d. +35° | 0° | Searah jarum jam dilihat dari atas |
-| `J2_Femur` | -75° s.d. +20° | -30° | Femur turun |
-| `J3_Knee` | -40° s.d. +45° | +15° | Telapak bergerak ke dalam |
+| `J1_Coxa` | -35° to +35° | 0° | Clockwise seen from above |
+| `J2_Femur` | -75° to +20° | -30° | Femur down |
+| `J3_Knee` | -40° to +45° | +15° | Foot inward |
 
-Sudut dalam lutut = 90° - `J3_Knee`.
+Interior knee angle = 90° - `J3_Knee`.
 
-**Urutan pengerjaan**
+**Order of work**
 
-1. Buat model servo dari hasil ukur unit asli.
-2. (Selesai) Buat satu kaki lengkap: coxa, femur, tibia, dan telapak.
-3. (Selesai) Tambahkan revolute joint beserta batas sudutnya, lalu cek tabrakan: 54 pose pada bentuk final, 0 tabrakan.
-4. (Selesai) Buat bodi dan pasang empat kaki.
-5. (Sebagian) Tempatkan elektronik dan baterai. Jalur kabel belum.
-6. (Selesai) Tambahkan pola gothic.
-7. (Selesai) Cek massa terhadap batas 450 g.
-8. (Selesai) Ekspor STL dan STEP ke `robots/v1/cad/`.
+1. Model the servo from measurements of a real unit.
+2. (Done) Build one complete leg: coxa, femur, tibia and foot.
+3. (Done) Add revolute joints with their angle limits, then check for collisions: 54 poses of the final shape, 0 collisions.
+4. (Done) Build the body and attach four legs.
+5. (Partly done) Place the electronics and the battery. The cable routes are missing.
+6. (Done) Add the gothic pattern.
+7. (Done) Check the mass against the 450 g limit.
+8. (Done) Export STL and STEP to `robots/v1/cad/`.
 
-## 10. Parameter untuk MuJoCo
+## 10. Parameters for MuJoCo
 
-| Parameter | Nilai awal |
+| Parameter | Initial value |
 |---|---|
-| Aktuator | `position` |
-| `forcerange` | -0.216 s.d. 0.216 N·m |
-| Batas torsi (bagian dari stall) | RMS 40%; rata-rata 100 ms 50% (medan dan rough 70%); stall 0,05 s berturut-turut |
-| Batas torsi saat servo dilemahkan dalam uji | RMS 50%; rata-rata 100 ms 80%; stall 0,05 s berturut-turut |
-| Kecepatan maksimal tanpa beban | 13,1 rad/s |
-| Skala mesh dari mm | `0.001 0.001 0.001` |
-| Bentuk collision | Kapsul, box, dan bola |
-| Gesekan telapak | 0,8 (est.) |
+| Actuator | `position` |
+| `forcerange` | -0.216 to 0.216 N·m |
+| Servo commands | 50 per second, each held for a period and delivered one period late |
+| Torque limits (share of stall) | RMS 40%; 100 ms average 50% (terrain and rough 70%); 0.05 s in a row at stall (jump 0.12 s, dash 0.15 s) |
+| Torque limits when a test weakens the servos | RMS 50%; 100 ms average 80%; 0.05 s in a row at stall (jump and dash 0.15 s) |
+| Maximum no-load speed | 13.1 rad/s |
+| Mesh scale from mm | `0.001 0.001 0.001` |
+| Collision shapes | Capsules, boxes and spheres |
+| Foot friction | 0.8 (est.) |
 
-`forcerange` tidak membatasi kecepatan servo. Batasi laju perubahan target sudut di controller. Nilai `kp`, `damping`, dan `armature` perlu dituning.
+`forcerange` does not limit the servo speed. The gaits reject a step that needs a joint to move faster than the no-load speed. The values of `kp`, `kv` (damping) and `armature` in `config.yaml` are estimates until a real servo is measured.
 
-**Hasil uji berdiri di MuJoCo:** massa 435 g, titik berat 55 mm dari lantai, dan torsi femur 0,051 N·m (23% stall) dengan empat kaki menapak.
+**Result of the standing test in MuJoCo:** mass 435 g, centre of mass 55 mm above the floor, and a femur torque of 0.051 N·m (23% of stall) with four feet on the ground.
 
-**Arah sendi di MuJoCo dan kode berbeda dari Fusion:** coxa positif berlawanan jarum jam, femur positif naik (netral +30°), lutut positif ke dalam (netral +15°). Nilai lengkap ada di `config.yaml`.
+**The joint directions in MuJoCo and in the code differ from Fusion:** coxa positive is counter-clockwise, femur positive is up (neutral +30°), knee positive is inward (neutral +15°). The full values are in [`config.yaml`](../config.yaml).
 
-## 11. Gerak dan kontrol
+## 11. Motion and control
 
-**Crawl (utama).** Satu kaki diangkat, tiga kaki menapak. Pada postur netral, pusat massa berada tepat di tepi segitiga tumpuan begitu satu kaki diangkat. Bodi harus digeser 15-20 mm menjauhi kaki yang akan diangkat, sebelum kaki itu lepas dari lantai.
+**Trot (main gait).** Two diagonal legs move together. It is the basis of the normal, slow and terrain modes. It is faster than the crawl, but the servo load is higher and the balance is dynamic.
 
-**Trot (eksperimen).** Dua kaki diagonal bergerak bersamaan. Lebih cepat, tetapi beban servo lebih tinggi dan keseimbangannya dinamis.
+**Crawl.** One foot is lifted while three stay on the ground. In the neutral pose the centre of mass lies exactly on the edge of the support triangle as soon as a foot is lifted. The body therefore has to shift 15-20 mm away from that leg before the foot leaves the ground. The rough mode is a slower crawl with higher steps that uses the IMU. The plain crawl has no key in the teleop: run `python scripts/walk.py --gait crawl`.
 
-**Alur kontrol**
+### Modes
+
+The keys belong to `scripts/teleop.py`. The user picks the mode; nothing changes it automatically. The real speeds are steady speeds on flat ground at kp 5 and 100% torque.
+
+| Mode | Key | Speed or distance | Limits |
+|---|---|---|---|
+| Normal | W/A/S/D, Q/E to turn | 12.6 cm/s commanded, 11.9 cm/s real | Flat ground and gentle hills. Gets stuck on bumps of 5 mm |
+| Slow | T on / off | 8 cm/s commanded, 7.6 cm/s real | Flat ground |
+| Terrain | G on / off | 4 cm/s commanded, 3.9 cm/s real | Crosses 5 and 10 mm bumps, small blocks and a 10° side slope. Breaks the torque limits on blocks and slippery ground |
+| Rough | Hold Shift | 1 cm/s commanded, 0.98 cm/s real | 10° slope and 15 mm bump, the limit of v1. Not reliable on bumps with IMU noise |
+| Jump | J while standing | Feet rise at least 25 mm (20 mm at 80% torque) | Simulation only. Starts only while standing still and tilted less than 3°, 2 s after the last jump |
+| Dash | Hold W, A, S or D and press J | At least 60 mm far and 12 mm high (50 mm and 8 mm at 80% torque) | Simulation only. A walking robot stops first. The limits of the jump apply |
+
+All these speeds are simulated. None has been tested on real servos.
+
+**Control flow**
 
 ```text
-Perintah (vx, vy, yaw) -> gait -> posisi telapak -> IK 3 sendi -> batas sudut dan laju -> PWM
-                                       ^
-                           koreksi roll/pitch dari IMU
+Command (vx, vy, yaw) -> gait -> foot positions -> 3-joint IK -> angle and speed limits -> PWM
+                          ^
+              gravity direction from the IMU (crawl and rough gait)
 ```
 
-**Batasan medan.** MG90S tidak mengirim posisi atau beban ke ESP32, dan v1.0.0 tidak punya sensor kontak. Robot dapat meratakan bodi, tetapi tidak tahu kapan telapak menyentuh lantai.
+The PWM output needs the ESP32 firmware, which does not exist yet. In simulation the targets go to the MuJoCo actuators.
 
-## 12. Perkiraan biaya
+**Terrain limits.** The MG90S sends neither position nor load to the ESP32, and v1.0.0 has no contact sensors. The rough gait estimates a landing from the tilt that the foot causes in the IMU reading. The other gaits do not know when a foot touches the ground.
 
-Harga listing daring diperiksa pada 24 Desember 2026. Ongkos kirim belum termasuk.
+## 12. Cost estimate
 
-| Komponen | Jumlah | Target hemat | Batas atas |
+Online listing prices checked on 24 December 2026. Shipping is not included.
+
+| Component | Quantity | Budget target | Upper limit |
 |---|---|---|---|
-| ESP32 DevKit V1 Type-C | 1 | Sudah ada | Sudah ada |
-| MG90S full metal gear (12 + 1 cadangan) | 13 | Rp364.000 | Rp520.000 |
-| MPU6050 | 1 | Rp30.000 | Rp60.000 |
-| UBEC 3 A / maks. 5 A | 2 | Rp120.000 | Rp176.000 |
-| Buck converter 5 V | 1 | Rp30.000 | Rp35.000 |
-| LiPo 2S 1000 mAh, minimal 20C | 1 | Rp135.000 | Rp200.000 |
-| Charger balance B3 | 1 | Rp54.000 | Rp110.000 |
-| Filamen PETG 1 kg (cetak sendiri) | 1 | Rp153.000 | Rp221.000 |
-| Kabel, baut, saklar, sekring, kapasitor (est.) | 1 set | Rp80.000 | Rp180.000 |
-| **Total** | | **Rp966.000** | **Rp1.502.000** |
+| ESP32 DevKit V1 Type-C | 1 | Already owned | Already owned |
+| MG90S full metal gear (12 + 1 spare) | 13 | Rp364,000 | Rp520,000 |
+| MPU6050 | 1 | Rp30,000 | Rp60,000 |
+| UBEC 3 A / max. 5 A | 2 | Rp120,000 | Rp176,000 |
+| 5 V buck converter | 1 | Rp30,000 | Rp35,000 |
+| LiPo 2S 1000 mAh, at least 20C | 1 | Rp135,000 | Rp200,000 |
+| B3 balance charger | 1 | Rp54,000 | Rp110,000 |
+| PETG filament 1 kg (printed at home) | 1 | Rp153,000 | Rp221,000 |
+| Cables, screws, switch, fuse, capacitors (est.) | 1 set | Rp80,000 | Rp180,000 |
+| **Total** | | **Rp966,000** | **Rp1,502,000** |
 
-**Catatan**
+**Notes**
 
-- Tanpa membeli charger, target hemat menjadi Rp912.000.
-- Tidak ada biaya jasa cetak. ATTER hanya memakai sekitar 150 g dari 1 kg PETG (senilai sekitar Rp23.000), jadi sisanya cukup untuk cetak ulang dan robot berikutnya.
-- Harga LiPo berasal dari listing Desember 2025, jadi paling perlu dicek ulang.
-- Jangan memakai baterai transmitter 3C atau servo SG90 sebagai pengganti.
-- Tahap pertama cukup membeli 3 servo dan 1 rol PETG untuk mencetak satu kaki, sekitar Rp240.000.
+- Without the charger, the budget target is Rp912,000.
+- There is no cost for a printing service. ATTER uses only about 150 g of the 1 kg of PETG (worth about Rp23,000), so the rest is enough for reprints and the next robot.
+- The LiPo price comes from a December 2025 listing, so it needs rechecking the most.
+- Do not use a 3C transmitter battery or SG90 servos as substitutes.
+- For the first stage, 3 servos and 1 roll of PETG are enough to print one leg, about Rp240,000.
 
-**Sumber harga**
+**Price sources**
 
 - [MG90S](https://www.tokopedia.com/find/servo-mg90s)
 - [MPU6050](https://www.tokopedia.com/find/sensor-mpu6050)
-- [UBEC 5 A dan buck converter](https://www.tokopedia.com/find/ubec-5a)
+- [UBEC 5 A and buck converter](https://www.tokopedia.com/find/ubec-5a)
 - [UBEC 8 A](https://www.tokopedia.com/find/ubec-8a)
 - [LiPo 1000 mAh](https://www.tokopedia.com/find/lipo-1000mah)
-- [Charger B3](https://www.tokopedia.com/find/charger-lipo-b3)
-- [Filamen PETG Sunlu](https://www.tokopedia.com/find/filament-petg-sunlu), [Filamen PETG lainnya](https://www.tokopedia.com/find/filament-petg)
-- [Datasheet MG90S, AZ-Delivery](https://cdn.shopify.com/s/files/1/1509/1638/files/MG90S_Micro_Servo_Datenblatt_AZ-Delivery_Vertriebs_GmbH.pdf)
+- [B3 charger](https://www.tokopedia.com/find/charger-lipo-b3)
+- [Sunlu PETG filament](https://www.tokopedia.com/find/filament-petg-sunlu), [other PETG filament](https://www.tokopedia.com/find/filament-petg)
+- [MG90S datasheet, AZ-Delivery](https://cdn.shopify.com/s/files/1/1509/1638/files/MG90S_Micro_Servo_Datenblatt_AZ-Delivery_Vertriebs_GmbH.pdf)
 
-## 13. Kriteria selesai v1.0.0
+## 13. Completion criteria for v1.0.0
 
-**Simulasi**
+**Simulation**
 
-- [ ] Berjalan 2 m ke empat arah tanpa jatuh
-- [ ] Berputar 360° di tempat
-- [ ] Melewati tanjakan 10° dan tonjolan 15 mm
-- [ ] Torsi rata-rata tiap sendi di bawah 50% stall saat crawl
-- [ ] Massa model sesuai hasil CAD
+- [x] Walk 2 m in four directions without falling. Test: the `forward`, `backward`, `left` and `right 2 m` runs of `scripts/acceptance.py`, for the trot, slow, terrain and crawl gaits
+- [x] Turn 360° in place. Test: the `turn 360 deg` runs of `scripts/acceptance.py`, for the same gaits
+- [x] Cross a 10° slope and a 15 mm bump. Tests: `test_climbs_slope_within_torque_budget` and `test_crosses_bump` in `tests/test_gait.py`, and the `slope` and `bump` runs of `scripts/acceptance.py`. Rough gait only; the bump runs have no IMU noise (see [section 15](#15-known-limitations))
+- [x] Average torque of every joint below 50% of stall in the crawl. Test: the `crawl` runs of `scripts/acceptance.py`, which limit the highest 100 ms average to 50%
+- [x] Model mass matches the CAD. Test: `test_mass_matches_cad_budget` in `tests/test_model.py`, 436 g ± 5 g. The masses of the electronics are estimates
 
-**Sebelum membeli semua komponen**
+**Before buying all components**
 
-- [ ] Beli 1-2 servo, lalu ukur dimensi dan torsinya
-- [ ] Cetak dan uji satu kaki lengkap
-- [ ] Perbarui massa, biaya, dan parameter di dokumen ini
+- [ ] Buy 1-2 servos, then measure their dimensions and torque
+- [ ] Print and test one complete leg
+- [ ] Update the mass, the cost and the parameters in this document
 
-## 14. Risiko
+## 14. Risks
 
-| Risiko | Penanganan |
+| Risk | Response |
 |---|---|
-| Massa melebihi 450 g | Kurangi infill dan tebal dinding, perbesar lubang pola |
-| Torsi servo di bawah spesifikasi | Uji sampel, pendekkan femur, atau naik kelas servo |
-| ESP32 reset saat servo menarik arus besar | Buck 5 V terpisah, kapasitor, dan ground yang baik |
-| Kaki goyang karena gear servo longgar | Tambahkan penyangga poros di sisi berlawanan dari horn |
-| Hasil simulasi berbeda dari robot asli | Ukur massa, gesekan, dan respons servo, lalu perbarui MJCF |
+| Mass exceeds 450 g | Reduce infill and wall thickness, enlarge the holes of the pattern |
+| Servo torque below specification | Test samples, shorten the femur, or move up a servo class |
+| ESP32 resets when the servos draw a high current | Separate 5 V buck, capacitors and good grounding |
+| Legs wobble because of loose servo gears | Add a shaft support on the side opposite the horn |
+| Simulation differs from the real robot | Measure the mass, friction and servo response, then update the MJCF |
+
+## 15. Known limitations
+
+- **Rough gait on bumps.** With 0.1° of IMU noise and four bump positions, it failed 11 of 72 bump runs. It passes `scripts/servo_test.py` at 50 Hz, which has no IMU noise and one bump position. At 100 and 250 Hz it fails there with soft servos (kp 2), see [`servo_test.csv`](servo_test.csv).
+- **Normal mode in the arena.** It crosses 4 of the 10 zones: the 5° and 10° hills, the rough ground and the slippery plate. It gets stuck on the bumps, the blocks and the side slope, and it breaks the torque limits in all ten zones.
+- **Trot speed.** Commands of 13 cm/s and more fail the tests; 12.6 cm/s is the highest that passes. The switch to terrain mode takes too long, and from 13.5 cm/s mode switches also break the torque limits. At 14 cm/s a knee needs 44.01°, past the 44° that the gait allows.
+- **Landing forces are not real forces.** They depend on the stiffness of the simulated floor. The dash lands with up to 2.9 robot weights on the default soft contact (time constant 0.02 s), with 7.0 at 0.01 s and with 14.5 at 0.005 s.
+- **Real servos are untested.** Servo gains, armature, friction and the masses of the electronics are estimates. Every result in this document comes from simulation.
