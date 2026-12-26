@@ -2,7 +2,7 @@
 
 # ATTER
 
-A quadruped spider robot, designed in Fusion and simulated in MuJoCo.
+A quadruped spider robot, designed in Fusion and simulated in MuJoCo
 
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![MuJoCo 4.2+](https://img.shields.io/badge/MuJoCo-4.2%2B-6A3FB5)](https://mujoco.org)
