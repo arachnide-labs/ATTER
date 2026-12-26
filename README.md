@@ -2,7 +2,7 @@
 
 # ATTER
 
-A quadruped spider robot, designed in Fusion and simulated in MuJoCo
+A quadruped spider robot, designed in Fusion and simulated in MuJoCo.
 
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![MuJoCo 4.2+](https://img.shields.io/badge/MuJoCo-4.2%2B-6A3FB5)](https://mujoco.org)
@@ -50,7 +50,7 @@ The [design specification](robots/v1/docs/spec.md) has the full details.
 You need Python 3.11 or newer.
 
 ```bash
-git clone https://github.com/arachnide-labs/ATTER.git
+git clone https://github.com/arachnide-robotics/ATTER.git
 cd ATTER
 python -m venv .venv
 source .venv/bin/activate       # Windows: .venv\Scripts\activate

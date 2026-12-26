@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Organisation | `arachnide-labs` |
+| Organisation | `arachnide-robotics` |
 | Version | 1.0.0 |
 | Status | CAD complete (Fusion file `ATTER_v1.0.0`), motion verified in simulation |
 | Date | 25 December 2026 |
